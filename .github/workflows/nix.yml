@@ -1,0 +1,30 @@
+name: Nix
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "src/modules/**"
+      - "nix/**"
+      - "flake.nix"
+      - ".github/workflows/nix.yml"
+  pull_request:
+    paths:
+      - "src/modules/**"
+      - "nix/**"
+      - "flake.nix"
+      - ".github/workflows/nix.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - name: Check flake outputs
+        run: nix flake check
+      - name: Check modules
+        run: nix flake check ./nix/dev --print-build-logs
