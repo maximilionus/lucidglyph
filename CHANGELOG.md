@@ -11,6 +11,11 @@
   otherwise. The installation verifies that the environment sources the
   installed variables and warns when it does not.
 
+- New option `--extra` (`-e`) to install opt-in extra modules that integrate
+  the project with external ecosystems. The `flatpak` extra module (system mode
+  only) makes the Fontconfig rules reach Flatpak sandboxes through a dedicated
+  directory and a global Flatpak override.
+
 
 ## Release 0.17.0
 - Support for passing multiple module names as comma-separated values to the
