@@ -894,7 +894,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         -u|--user)
             G_IS_PER_USER=1
-            printf "${C_GRAY}Operating in per-user mode (experimental).${C_RESET}\n"
+            printf "Operating in per-user mode (experimental).\n"
             shift
             ;;
         -b|--blacklist)
