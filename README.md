@@ -95,9 +95,9 @@ sudo ./lucidglyph.sh install \
 ### Environment Method
 Environment variables are installed through systemd's
 [environment.d](https://www.freedesktop.org/software/systemd/man/environment.d.html)
-when systemd is running as PID 1 (version `233` or later), and through the
-classic mechanism (`/etc/environment`, or the shell profile in [User
-Mode](#user-mode)) otherwise. See
+on systemd systems, which the installer detects automatically; on other
+systems, the classic mechanism is used (`/etc/environment`, or the shell
+profile in [User Mode](#user-mode)). See
 [Environment Variables](#environment-variables) for details.
 
 To pick the method explicitly, pass it to the `--env-method` option when
