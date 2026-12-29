@@ -1,4 +1,4 @@
-## Release 0.18.0
+## Release 0.18.0 - Development
 - New option `--env-method` to pick the environment variables install method
   explicitly: `classic` (`/etc/environment`, or the shell profile in user
   mode), `profile.d` (system mode only, through `/etc/profile.d`) or
