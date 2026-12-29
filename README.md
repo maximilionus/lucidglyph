@@ -76,9 +76,10 @@ script:
 Specific modules can be blacklisted individually to disable the corresponding
 parts of the project.
 
-Pass one module name or glob pattern per `--blacklist` (`-b`) option when
-calling the `install` command. The blacklist is automatically preserved between
-updates. Provide patterns as literal strings (single quotes).
+Pass comma-separated module names or glob patterns to the `--blacklist` (`-b`)
+option when calling the `install` command. The blacklist is automatically
+preserved between updates. Provide patterns as literal strings (single quotes)
+to prevent shell expansion of wildcard characters.
 
 You can find the module names in the `src/modules/` directory.
 
@@ -88,8 +89,7 @@ For example, to skip these two modules:
 
 ```sh
 sudo ./lucidglyph.sh install \
-    -b 'environment/*freetype-properties*' \
-    -b 'fontconfig/*grayscale*'
+    -b 'environment/*freetype-properties*,fontconfig/*grayscale*'
 ```
 
 ### Nix
