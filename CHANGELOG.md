@@ -16,7 +16,7 @@
 - Support for passing multiple module names as comma-separated values to the
   `--blacklist` (`-b`).
 
-- Nix support: Flake and Home Manager modules.
+- Nix support: Flake and Home Manager modules (by Alex Wicks - @aw1cks).
 
 
 ## Release 0.16.1
