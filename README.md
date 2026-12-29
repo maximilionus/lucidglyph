@@ -17,9 +17,8 @@ Visual comparison is available on the project's
 > author's vision of how font rendering should look.
 >
 > Some of the rendering stack features used here are still experimental or not
-> supported by most Linux desktop environments (proper gamma correction and
-> blending, for example), so correct rendering cannot be guaranteed in some
-> cases.
+> supported by some Linux desktop environments, software, or GUI libraries, so
+> correct rendering cannot be guaranteed in some cases.
 
 
 ## Usage
