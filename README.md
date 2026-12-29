@@ -92,6 +92,25 @@ sudo ./lucidglyph.sh install \
     -b 'environment/*freetype-properties*,fontconfig/*grayscale*'
 ```
 
+### Environment Method
+Environment variables are installed through systemd's
+[environment.d](https://www.freedesktop.org/software/systemd/man/environment.d.html)
+when systemd is running as PID 1 (version `233` or later), and through the
+classic mechanism (`/etc/environment`, or the shell profile in [User
+Mode](#user-mode)) otherwise. See
+[Environment Variables](#environment-variables) for details.
+
+To pick the method explicitly, pass it to the `--env-method` option when
+running the `install` command:
+- `classic` - `/etc/environment` in system mode, the shell profile in user
+  mode.
+- `profile.d` - `/etc/profile.d/lucidglyph.sh`; system mode only.
+- `systemd` - environment.d drop-in files.
+
+```sh
+sudo ./lucidglyph.sh install --env-method classic
+```
+
 ### Nix
 Use the NixOS module on NixOS, or the Home Manager module on other
 distributions.
@@ -320,6 +339,9 @@ out and back in to apply the changes. Sessions that are not started by the user
 manager, such as a TTY login on a system without a display manager, do not
 inherit them _(see
 [systemd#7641](https://github.com/systemd/systemd/issues/7641))_.
+
+To pick the install method explicitly, see
+[Environment Method](#environment-method).
 
 
 ## Details

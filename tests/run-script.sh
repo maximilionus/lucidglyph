@@ -7,16 +7,20 @@
 # or VM: it refuses to start unless LUCIDGLYPH_TEST_INSTALL=1 is set.
 # tests/run-container.sh sets up a container and runs it.
 #
-# Usage: tests/run-script.sh system|user
+# Usage: tests/run-script.sh system|user [env_method]
 #
-#   system  System-wide install. Run as root.
-#   user    Per-user install (--user). Run as a regular user. Uses ~/.profile
-#           for the environment variables, or environment.d on systemd.
+#   system     System-wide install. Run as root.
+#   user       Per-user install (--user). Run as a regular user. Uses ~/.profile
+#              for the environment variables, or environment.d on systemd.
+#   env_method Environment variables install method passed to the installer as
+#              --env-method: classic, profile.d (system mode only) or systemd.
+#              When unset, the installer picks the method by itself.
 
 # shellcheck source-path=SCRIPTDIR
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 mode="${1:-}"
+env_method="${2:-}"
 if [[ "${LUCIDGLYPH_TEST_INSTALL:-}" != 1 ]]; then
     echo "Refusing to run: this installs lucidglyph on this machine." >&2
     echo "Set LUCIDGLYPH_TEST_INSTALL=1 to run it in a throwaway environment." >&2
@@ -39,26 +43,51 @@ user)
     export SHELL=/bin/sh
     ;;
 *)
-    echo "usage: run-script.sh system|user" >&2
+    echo "usage: run-script.sh system|user [classic|profile.d|systemd]" >&2
     exit 1
     ;;
 esac
 
-# The installer passes the environment variables through systemd's
-# environment.d when systemd is PID 1 (v233 or later); check those files
-# in that case. The check mirrors environment_d_available in lucidglyph.sh.
-if [[ "$(ps --no-headers -o comm 1 2>/dev/null)" == "systemd" ]] && \
-   [[ "$(systemctl --version 2>/dev/null | sed -nE 's/systemd ([0-9]+).*/\1/p')" -ge 233 ]]; then
-    case "$mode" in
-        system)
-            env_file=/etc/environment.d
-            watched+=(/etc/environment.d)
-            ;;
-        user)
-            env_file="$HOME/.config/environment.d"
-            ;;
-    esac
+# The file the installer writes the environment variables to depends on the
+# environment method. An explicit method (the second argument) decides it; with
+# none, the installer picks environment.d on systemd (PID 1, v233 or later)
+# and the classic mechanism otherwise. The automatic check here mirrors
+# environment_d_available in lucidglyph.sh.
+if [[ -n "$env_method" ]]; then
+    args+=(--env-method "$env_method")
+else
+    if [[ "$(ps --no-headers -o comm 1 2>/dev/null)" == "systemd" ]] && \
+       [[ "$(systemctl --version 2>/dev/null | sed -nE 's/systemd ([0-9]+).*/\1/p')" -ge 233 ]]; then
+        env_method=systemd
+    else
+        env_method=classic
+    fi
 fi
+
+case "$env_method" in
+    classic)
+        ;;
+    profile.d)
+        [[ "$mode" == system ]] || { echo "profile.d is a system-mode method" >&2; exit 1; }
+        env_file=/etc/profile.d/lucidglyph.sh
+        watched+=(/etc/profile.d)
+        ;;
+    systemd)
+        case "$mode" in
+            system)
+                env_file=/etc/environment.d
+                watched+=(/etc/environment.d)
+                ;;
+            user)
+                env_file="$HOME/.config/environment.d"
+                ;;
+        esac
+        ;;
+    *)
+        echo "usage: run-script.sh system|user [classic|profile.d|systemd]" >&2
+        exit 1
+        ;;
+esac
 
 embolden=fontconfig/20-lucidglyph-embolden.conf
 blacklist='fontconfig/*embolden*'

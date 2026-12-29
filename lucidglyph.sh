@@ -62,6 +62,7 @@ ENVIRONMENT_DIR="$MODULES_DIR/environment"
 DEST_ENVIRONMENT="$DEST_CONF/environment"
 DEST_ENVIRONMENT_SYSTEMD_DIR="$DEST_CONF/environment.d"
 DEST_ENVIRONMENT_SYSTEMD_DIR_USR="$DEST_CONF_USR/environment.d"
+DEST_ENVIRONMENT_PROFILED_DIR="$DEST_CONF/profile.d"
 
 # Fontconfig group
 DISABLE_FONTCONFIG=${DISABLE_FONTCONFIG:-} # TODO: Remove in 1.0.0
@@ -87,6 +88,7 @@ MARKER_END="### END OF $(echo "${NAME^^}") $VERSION CONTENT ###"
 
 # Global variables
 declare G_IS_PER_USER=""
+declare G_ENV_METHOD=""                 # Environment variables install method. Populated through `--env-method` option.
 declare -a G_MODULES_BLACKLIST=()       # Hardcoded system module blacklist
 declare -a G_MODULES_BLACKLIST_USER=()  # User blacklist. Populated through `--blacklist` option.
 
@@ -409,6 +411,31 @@ EOF
     } >> "$DEST_ENVIRONMENT"
 }
 
+# Install the environment entries as a single /etc/profile.d script. Login
+# shells source /etc/profile.d, so this is a system-wide mechanism only.
+install_environment_profile_d () {
+    mkdir -p "$DEST_ENVIRONMENT_PROFILED_DIR"
+
+    append_metadata uninstall <<EOF
+printf -- "- %-40s" "Cleaning the environment entries "
+rm -f "$DEST_ENVIRONMENT_PROFILED_DIR/$NAME.sh"
+printf "${C_GREEN}Done${C_RESET}\n"
+EOF
+
+    {
+        printf '# Environment variables installed by %s %s. Managed by the installer; do not edit.\n' "$NAME" "$VERSION"
+
+        prefix="export "
+        for f in $ENVIRONMENT_DIR/*.conf; do
+            if is_mod_blacklisted "$f"; then continue; fi
+
+            printf "$prefix"
+            cat "$f"
+        done
+    } > "$DEST_ENVIRONMENT_PROFILED_DIR/$NAME.sh"
+    chmod 644 "$DEST_ENVIRONMENT_PROFILED_DIR/$NAME.sh"
+}
+
 # NOTE
 # Setting environment variables through systemd is not reliable since it depends
 # on the environment to actually source these values, therefore leaving all the
@@ -492,13 +519,27 @@ install_environment () {
         return 0
     fi
 
-    if environment_d_available; then
-        install_environment_systemd
-        printf "${C_GREEN}Done${C_RESET}\n"
+    # The method chosen with --env-method, or the automatic choice: systemd's
+    # environment.d when available, the classic mechanism otherwise.
+    local method="$G_ENV_METHOD"
+    if [[ -z "$method" ]]; then
+        if environment_d_available; then
+            method=systemd
+        else
+            method=classic
+        fi
+    fi
+
+    case "$method" in
+        classic)   install_environment_classic ;;
+        profile.d) install_environment_profile_d ;;
+        systemd)   install_environment_systemd ;;
+    esac
+
+    printf "${C_GREEN}Done${C_RESET}\n"
+
+    if [[ "$method" == "systemd" ]]; then
         verify_environment_systemd
-    else
-        install_environment_classic
-        printf "${C_GREEN}Done${C_RESET}\n"
     fi
 }
 
@@ -604,6 +645,15 @@ OPTIONS:
                            shell expansion of wildcard characters.
                            Commands: install.
                            Stored.
+
+      --env-method <method>
+                           Environment variables install method: classic
+                           (/etc/environment, or the shell profile in user
+                           mode), profile.d (/etc/profile.d; system mode
+                           only) or systemd (environment.d). Defaults to
+                           systemd when systemd is running as PID 1, and
+                           to classic otherwise.
+                           Commands: install.
 
 ENVIRONMENT VARIABLES:
   DISABLE_METADATA  Disable storing installation metadata used by subsequent
@@ -857,6 +907,15 @@ while [[ $# -gt 0 ]]; do
                 exit 1
             fi
             ;;
+        --env-method)
+            if [[ -n "$2" ]]; then
+                G_ENV_METHOD="$2"
+                shift 2
+            else
+                printf "${C_RED}Error:${C_RESET} $1 requires an environment method\n" >&2
+                exit 1
+            fi
+            ;;
         -*|--*)
             printf "${C_RED}Error:${C_RESET} Unknown option \"$1\"\n" >&2
             exit 1
@@ -871,6 +930,21 @@ done
 # Set the positional arguments back for further usage
 set -- "${positional_args[@]}"
 unset positional_args
+
+# Validate the --env-method option
+if [[ -n "$G_ENV_METHOD" ]]; then
+    case "$G_ENV_METHOD" in
+        classic|profile.d|systemd) ;;
+        *)
+            printf "${C_RED}Error:${C_RESET} Unknown environment method \"$G_ENV_METHOD\". Available methods are classic, profile.d and systemd.\n" >&2
+            exit 1
+            ;;
+    esac
+    if [[ "$G_ENV_METHOD" == "profile.d" && -n "$G_IS_PER_USER" ]]; then
+        printf "${C_RED}Error:${C_RESET} Environment method \"profile.d\" is available in system mode only.\n" >&2
+        exit 1
+    fi
+fi
 
 if [[ -n "$G_IS_PER_USER" ]]; then
     shell_config="$(get_shell_conf)"

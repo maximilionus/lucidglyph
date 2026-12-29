@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs all tests inside a throwaway Debian, Fedora or Arch Linux container:
 # installs the test dependencies, lints the modules, then tests the script in
-# system mode as root and in per-user mode as a new regular user.
+# system mode as root, in system mode with the profile.d environment method,
+# and in per-user mode as a new regular user.
 #
 # CI runs this in each container. To run it locally with Docker:
 #
@@ -57,6 +58,9 @@ echo "# Lint"
 
 echo "# System mode"
 LUCIDGLYPH_TEST_INSTALL=1 "$work/tests/run-script.sh" system
+
+echo "# System mode, profile.d environment method"
+LUCIDGLYPH_TEST_INSTALL=1 "$work/tests/run-script.sh" system profile.d
 
 echo "# Per-user mode"
 id lucidglyph-test > /dev/null 2>&1 || useradd -m lucidglyph-test

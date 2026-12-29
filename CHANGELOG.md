@@ -1,4 +1,9 @@
 ## Release 0.18.0
+- New option `--env-method` to pick the environment variables install method
+  explicitly: `classic` (`/etc/environment`, or the shell profile in user
+  mode), `profile.d` (system mode only, through `/etc/profile.d`) or
+  `systemd` (environment.d). Defaults to the automatic choice.
+
 - Environment variables are now installed through systemd's `environment.d`
   mechanism when systemd is running as PID 1 (version `233` or later):
   `/etc/environment.d` in system mode, `~/.config/environment.d` in user mode.
