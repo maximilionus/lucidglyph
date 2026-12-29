@@ -57,6 +57,52 @@ Then reboot to apply the changes.
 Follow the [Install](#install) steps; the script will ask for confirmation
 before upgrading.
 
+### Nix
+Use the NixOS module on NixOS, or the Home Manager module on other
+distributions.
+
+Add the flake to your inputs:
+```nix
+inputs.lucidglyph.url = "github:maximilionus/lucidglyph";
+```
+
+> Append a release tag to the URL (`github:maximilionus/lucidglyph/<tag>`) to
+> get updates only on new releases. Releases up to `0.16.1` do not include the
+> flake.
+
+NixOS:
+```nix
+{ inputs, ... }:
+{
+  imports = [ inputs.lucidglyph.nixosModules.default ];
+  fonts.lucidglyph.enable = true;
+}
+```
+
+Home Manager:
+```nix
+{ inputs, ... }:
+{
+  imports = [ inputs.lucidglyph.homeModules.default ];
+  fonts.lucidglyph.enable = true;
+}
+```
+
+Without flakes, import `nix/nixos.nix` or `nix/home.nix` from a copy of this
+repository.
+
+Modules are excluded with the `exclude` option, which takes module names from
+the [Blacklist](#blacklist) section, without glob patterns:
+```nix
+fonts.lucidglyph.exclude = [ "fontconfig/11-lucidglyph-grayscale.conf" ];
+```
+
+The Home Manager module installs the Fontconfig rules to
+`~/.config/fontconfig/conf.d`, the same directory as the [User Mode](#user-mode)
+install, so the [Flatpak](#flatpak) notes apply to it too.
+
+Reboot to apply the changes.
+
 ### User Mode
 > **Warning**
 >
@@ -110,52 +156,6 @@ running the `install` command:
 ```sh
 sudo ./lucidglyph.sh install --env-method classic
 ```
-
-### Nix
-Use the NixOS module on NixOS, or the Home Manager module on other
-distributions.
-
-Add the flake to your inputs:
-```nix
-inputs.lucidglyph.url = "github:maximilionus/lucidglyph";
-```
-
-> Append a release tag to the URL (`github:maximilionus/lucidglyph/<tag>`) to
-> get updates only on new releases. Releases up to `0.16.1` do not include the
-> flake.
-
-NixOS:
-```nix
-{ inputs, ... }:
-{
-  imports = [ inputs.lucidglyph.nixosModules.default ];
-  fonts.lucidglyph.enable = true;
-}
-```
-
-Home Manager:
-```nix
-{ inputs, ... }:
-{
-  imports = [ inputs.lucidglyph.homeModules.default ];
-  fonts.lucidglyph.enable = true;
-}
-```
-
-Without flakes, import `nix/nixos.nix` or `nix/home.nix` from a copy of this
-repository.
-
-Modules are excluded with the `exclude` option, which takes module names from
-the [Blacklist](#blacklist) section, without glob patterns:
-```nix
-fonts.lucidglyph.exclude = [ "fontconfig/11-lucidglyph-grayscale.conf" ];
-```
-
-The Home Manager module installs the Fontconfig rules to
-`~/.config/fontconfig/conf.d`, the same directory as the [User Mode](#user-mode)
-install, so the [Flatpak](#flatpak) notes apply to it too.
-
-Reboot to apply the changes.
 
 
 ## Notes
