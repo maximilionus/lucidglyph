@@ -96,9 +96,6 @@ sudo ./lucidglyph.sh install \
 ```
 
 ### Nix
-The repository is a flake with a NixOS module and a Home Manager module. Both
-read the same `src/modules/` files that the script installs.
-
 Use the NixOS module on NixOS. Use the Home Manager module on other
 distributions.
 
@@ -140,11 +137,9 @@ fonts.lucidglyph.exclude = [ "fontconfig/11-lucidglyph-grayscale.conf" ];
 
 The Home Manager module installs the Fontconfig rules to
 `~/.config/fontconfig/conf.d`, the same directory as the [User Mode](#user-mode)
-install, so the [Flatpak](#flatpak) notes apply to it too. It sets the
-environment variables through `home.sessionVariables` for login shells and
-`~/.config/environment.d` for graphical sessions started by systemd.
+install, so the [Flatpak](#flatpak) notes apply to it too.
 
-Log out and back in, or reboot, to apply the changes.
+Reboot to apply the changes.
 
 
 ## Notes
