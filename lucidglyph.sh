@@ -21,7 +21,7 @@ shopt -s nullglob
 
 
 NAME="lucidglyph"
-VERSION="0.17.0"
+VERSION="0.18.0"
 IS_RELEASE=1
 
 # Display the header with project name and version on start
@@ -60,6 +60,8 @@ DISABLE_ENVIRONMENT=${DISABLE_ENVIRONMENT:-} # TODO: Remove in 1.0.0
 
 ENVIRONMENT_DIR="$MODULES_DIR/environment"
 DEST_ENVIRONMENT="$DEST_CONF/environment"
+DEST_ENVIRONMENT_SYSTEMD_DIR="$DEST_CONF/environment.d"
+DEST_ENVIRONMENT_SYSTEMD_DIR_USR="$DEST_CONF_USR/environment.d"
 
 # Fontconfig group
 DISABLE_FONTCONFIG=${DISABLE_FONTCONFIG:-} # TODO: Remove in 1.0.0
@@ -359,15 +361,18 @@ printf "${C_GREEN}Done${C_RESET}\n"
 EOF
 }
 
-install_environment () {
-    printf -- "- %-40s" "Appending the environment entries "
+# Check if the environment.d mechanism can be used on this system: systemd must
+# be running as PID 1 and be new enough (v233 or later) to source the
+# environment.d drop-in directories.
+environment_d_available() {
+    local pid1_version
 
-    # TODO: Remove in 1.0.0
-    if [[ -n "$DISABLE_ENVIRONMENT" ]]; then
-        printf "${C_YELLOW}Disabled${C_RESET}\n"
-        return 0
-    fi
+    [[ "$(ps --no-headers -o comm 1 2>/dev/null)" == "systemd" ]] || return 1
+    pid1_version="$(systemctl --version 2>/dev/null | sed -nE 's/systemd ([0-9]+).*/\1/p')"
+    [[ -n "$pid1_version" ]] && [[ "$pid1_version" -ge 233 ]]
+}
 
+install_environment_classic () {
     append_metadata uninstall <<EOF
 printf -- "- %-40s" "Cleaning the environment entries "
 sed -i "/$MARKER_START/,/$MARKER_END/d" "$DEST_ENVIRONMENT"
@@ -402,8 +407,99 @@ EOF
 
         printf "$MARKER_END\n"
     } >> "$DEST_ENVIRONMENT"
+}
 
-    printf "${C_GREEN}Done${C_RESET}\n"
+# NOTE
+# Setting environment variables through systemd is not reliable since it depends
+# on the environment to actually source these values, therefore leaving all the
+# Desktop Manager-less sessions on their own.
+#
+# Reference: https://github.com/systemd/systemd/issues/7641
+install_environment_systemd () {
+    mkdir -p "$DEST_ENVIRONMENT_SYSTEMD_DIR"
+
+    append_metadata uninstall <<EOF
+printf -- "- %-40s" "Cleaning the environment entries "
+EOF
+
+    for f in $ENVIRONMENT_DIR/*.conf; do
+        if is_mod_blacklisted "$f"; then continue; fi
+
+        install -m 644 "$f" "$DEST_ENVIRONMENT_SYSTEMD_DIR/$(basename "$f")"
+        append_metadata uninstall <<EOF
+rm -f "$DEST_ENVIRONMENT_SYSTEMD_DIR/$(basename "$f")"
+EOF
+    done
+
+    # Remove the directory only when it became empty; leave the parent
+    # ($DEST_CONF or $HOME/.config) untouched in both modes.
+    append_metadata uninstall <<EOF
+rmdir --ignore-fail-on-non-empty "$DEST_ENVIRONMENT_SYSTEMD_DIR"
+EOF
+
+    append_metadata uninstall <<EOF
+printf "${C_GREEN}Done${C_RESET}\n"
+EOF
+}
+
+# Check that the environment actually sources the installed environment.d
+# entries, by running systemd's environment.d generator the way the user
+# manager does. Warns but does not fail the installation on mismatch.
+verify_environment_systemd () {
+    printf -- "- %-40s" "Verifying the environment entries "
+
+    local generators=(/usr/lib/systemd/*environment-generators/*environment-d*
+                      /lib/systemd/*environment-generators/*environment-d*)
+    if [[ ${#generators[@]} -eq 0 ]]; then
+        printf "${C_YELLOW}No environment.d generator found; cannot verify.${C_RESET}\n"
+        return 0
+    fi
+
+    local genfile
+    genfile="$(mktemp)"
+
+    # Run the generator in an empty environment, the way systemd does.
+    env -i HOME="${HOME:-/root}" "${generators[0]}" > "$genfile" 2>/dev/null || true
+
+    local -a unverified=()
+    local f key expected actual
+    for f in $ENVIRONMENT_DIR/*.conf; do
+        if is_mod_blacklisted "$f"; then continue; fi
+
+        while IFS= read -r key; do
+            expected="$( ( set +e; set -a; . "$f" >/dev/null 2>&1; printf '%s' "${!key-}" ) )"
+            actual="$( ( set +e; set -a; . "$genfile" >/dev/null 2>&1; printf '%s' "${!key-}" ) )"
+            [[ "$actual" == "$expected" ]] || unverified+=("$key")
+        done < <(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$f")
+    done
+
+    rm -f "$genfile"
+
+    if [[ ${#unverified[@]} -gt 0 ]]; then
+        printf "${C_YELLOW}Warning:${C_RESET} the environment does not source: %s\n" "${unverified[*]}"
+        printf "%36s\n" "https://github.com/systemd/systemd/issues/7641"
+    else
+        printf "${C_GREEN}Done${C_RESET}\n"
+    fi
+}
+
+install_environment () {
+    printf -- "- %-40s" "Appending the environment entries "
+
+    # TODO: Remove in 1.0.0
+    if [[ -n "$DISABLE_ENVIRONMENT" ]]; then
+        printf "${C_YELLOW}Disabled${C_RESET}\n"
+        return 0
+    fi
+
+    if environment_d_available; then
+        install_environment_systemd
+        printf "${C_GREEN}Done${C_RESET}\n"
+        verify_environment_systemd
+    else
+        install_environment_classic
+        printf "${C_GREEN}Done${C_RESET}\n"
+    fi
 }
 
 install_fontconfig () {
@@ -784,6 +880,7 @@ if [[ -n "$G_IS_PER_USER" ]]; then
     fi
 
     DEST_ENVIRONMENT="$shell_config"
+    DEST_ENVIRONMENT_SYSTEMD_DIR="$DEST_ENVIRONMENT_SYSTEMD_DIR_USR"
     DEST_FONTCONFIG_DIR="$DEST_FONTCONFIG_DIR_USR"
     DEST_SHARED_DIR="$DEST_SHARED_DIR_USR"
     DEST_LIB_DIR="$DEST_SHARED_DIR_USR" # I hate this. But it works. For now.

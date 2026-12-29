@@ -303,6 +303,25 @@ man --pager='less -p "output <name> subpixel"' sway-output
 ```
 
 
+### Environment Variables
+When systemd is running as PID 1 (version `233` or later), the environment
+variable modules are installed as
+[environment.d](https://www.freedesktop.org/software/systemd/man/environment.d.html)
+drop-in files:
+
+- System mode: `/etc/environment.d`
+- [User mode](#user-mode): `~/.config/environment.d`
+
+Otherwise the classic mechanism is used: `/etc/environment` in system mode, and
+the shell profile (`~/.profile`, `~/.bash_profile`, ...) in user mode.
+
+The systemd user manager sources these files for the processes it starts, so log
+out and back in to apply the changes. Sessions that are not started by the user
+manager, such as a TTY login on a system without a display manager, do not
+inherit them _(see
+[systemd#7641](https://github.com/systemd/systemd/issues/7641))_.
+
+
 ## Details
 - Environment variables:
    - FreeType stem-darkening for the `autofitter` (including custom darkening

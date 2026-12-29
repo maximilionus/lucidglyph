@@ -8,7 +8,9 @@
 # Usage: tests/check-environment.sh FILE [EXCLUDED_MODULE...]
 #
 #   FILE             File that sets the variables, such as /etc/environment
-#                    or ~/.profile.
+#                    or ~/.profile. A directory is read the way systemd
+#                    reads environment.d: every *.conf file inside it, in
+#                    lexicographic order.
 #   EXCLUDED_MODULE  Environment module that is not installed, as
 #                    group/file.conf. Its variables must be unset.
 
@@ -28,7 +30,17 @@ sh_bin="$(command -v sh)"
 printenv_bin="$(command -v printenv)"
 read_var() {
     # shellcheck disable=SC2016 # expanded by the inner sh
-    env -i "$sh_bin" -c 'set -a; . "$1" >/dev/null 2>&1; "$2" "$3"' sh "$1" "$printenv_bin" "$2" || true
+    env -i "$sh_bin" -c '
+        set -a
+        if [ -d "$1" ]; then
+            for f in "$1"/*.conf; do
+                [ -f "$f" ] && . "$f" >/dev/null 2>&1
+            done
+        else
+            . "$1" >/dev/null 2>&1
+        fi
+        "$2" "$3"
+    ' sh "$1" "$printenv_bin" "$2" || true
 }
 
 for module in $(modules environment); do

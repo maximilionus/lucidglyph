@@ -11,7 +11,7 @@
 #
 #   system  System-wide install. Run as root.
 #   user    Per-user install (--user). Run as a regular user. Uses ~/.profile
-#           for the environment variables.
+#           for the environment variables, or environment.d on systemd.
 
 # shellcheck source-path=SCRIPTDIR
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -44,14 +44,32 @@ user)
     ;;
 esac
 
+# The installer passes the environment variables through systemd's
+# environment.d when systemd is PID 1 (v233 or later); check those files
+# in that case. The check mirrors environment_d_available in lucidglyph.sh.
+if [[ "$(ps --no-headers -o comm 1 2>/dev/null)" == "systemd" ]] && \
+   [[ "$(systemctl --version 2>/dev/null | sed -nE 's/systemd ([0-9]+).*/\1/p')" -ge 233 ]]; then
+    case "$mode" in
+        system)
+            env_file=/etc/environment.d
+            watched+=(/etc/environment.d)
+            ;;
+        user)
+            env_file="$HOME/.config/environment.d"
+            ;;
+    esac
+fi
+
 embolden=fontconfig/20-lucidglyph-embolden.conf
 blacklist='fontconfig/*embolden*'
 
 # Print every path under the watched paths with a checksum for files, so two
 # snapshots differ if anything was added, removed or changed. Font caches are
-# left out: fc-match may update them.
+# left out: fc-match may update them. A watched path may not exist before the
+# install, e.g. /etc/environment.d: find fails on it, but that must not stop
+# the snapshot under `set -euo pipefail`.
 snapshot() {
-    find "${watched[@]}" -path '*/fontconfig/cache' -prune -o -path "$HOME/.cache" -prune -o -print 2>/dev/null \
+    { find "${watched[@]}" -path '*/fontconfig/cache' -prune -o -path "$HOME/.cache" -prune -o -print 2>/dev/null || true; } \
         | sort \
         | while IFS= read -r path; do
             if [[ -f "$path" && ! -L "$path" ]]; then

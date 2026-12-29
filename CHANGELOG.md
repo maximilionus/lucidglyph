@@ -1,3 +1,12 @@
+## Release 0.18.0
+- Environment variables are now installed through systemd's `environment.d`
+  mechanism when systemd is running as PID 1 (version `233` or later):
+  `/etc/environment.d` in system mode, `~/.config/environment.d` in user mode.
+  The classic mechanism (`/etc/environment` or the shell profile) is used
+  otherwise. The installation verifies that the environment sources the
+  installed variables and warns when it does not.
+
+
 ## Release 0.17.0
 - Support for passing multiple module names as comma-separated values to the
   `--blacklist` (`-b`).
