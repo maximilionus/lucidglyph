@@ -157,6 +157,21 @@ running the `install` command:
 sudo ./lucidglyph.sh install --env-method classic
 ```
 
+### Extra Modules
+Extra modules are optional add-ons that integrate the project with external
+ecosystems. They are opt-in: pass a comma-separated list of module names to
+the `--extra` (`-e`) option when calling the `install` command. Unknown module
+names are skipped with a warning.
+
+For example, to install the `flatpak` extra module:
+```sh
+sudo ./lucidglyph.sh install --extra flatpak
+```
+
+Currently available:
+- `flatpak` - exposes the Fontconfig rules to Flatpak sandboxes. System mode
+  only; see the [Flatpak](#flatpak) note.
+
 
 ## Notes
 ### Font Recommendations
@@ -222,6 +237,13 @@ Or to reset all permissions for the package (this also removes the entry from
 ```
 flatpak override --user --reset <PACKAGE-ID>
 ```
+
+For system-wide installs, the optional `flatpak` extra module
+([`--extra`](#extra-modules)) automates this: it installs the Fontconfig rules
+to a dedicated directory that is exposed to every Flatpak sandbox, and creates
+a global override that points `FONTCONFIG_FILE` to a wrapper configuration. The
+wrapper loads the sandbox's original configuration first, followed by the
+lucidglyph rules, so that the sandbox defaults are preserved.
 
 
 ### Chromium
