@@ -71,6 +71,13 @@ FONTCONFIG_DIR="$MODULES_DIR/fontconfig"
 DEST_FONTCONFIG_DIR="$DEST_CONF/fonts/conf.d"
 DEST_FONTCONFIG_DIR_USR="$DEST_CONF_USR/fontconfig/conf.d"
 
+# Extra group
+#     Optional modules that integrate the project with external ecosystems.
+#
+#     Enable them with the `--extra` option.
+DEST_EXTRA_DIR="$DEST_SHARED_DIR/extra"
+DEST_EXTRA_FLATPAK_DIR="$DEST_EXTRA_DIR/flatpak"
+
 # Colors
 C_RESET="\e[0m"
 C_BOLD="\e[1m"
@@ -91,6 +98,7 @@ declare G_IS_PER_USER=""
 declare G_ENV_METHOD=""                 # Environment variables install method. Populated through `--env-method` option.
 declare -a G_MODULES_BLACKLIST=()       # Hardcoded system module blacklist
 declare -a G_MODULES_BLACKLIST_USER=()  # User blacklist. Populated through `--blacklist` option.
+declare -a G_MODULES_EXTRA=()           # Extra modules to install. Populated through `--extra` option.
 
 # Global variables parsed from local metadata
 declare G_M_VERSION
@@ -577,6 +585,90 @@ EOF
     printf "${C_GREEN}Done${C_RESET}\n"
 }
 
+install_extra () {
+    local is_deployed
+
+    if ((${#G_MODULES_EXTRA[@]} == 0)); then return 0; fi
+
+    printf -- "- %-40s\n" "Installing the extra modules:"
+
+    for mod in "${G_MODULES_EXTRA[@]}"; do
+        case "$mod" in
+            flatpak)
+                if [[ -n "$G_IS_PER_USER" ]]; then
+                    printf "${C_YELLOW}Warning:${C_RESET} Extra module \"$mod\" is not supported in per-user mode. Skipping.\n"
+                    continue
+                fi
+
+                if install_extra_flatpak; then is_deployed=1; fi
+                ;;
+            *)
+                printf "${C_YELLOW}Warning:${C_RESET} Skipping the non-existent extra module \"$mod\".\n"
+                ;;
+        esac
+    done
+
+    if [[ -n "$is_deployed" ]]; then
+        append_metadata uninstall <<EOF
+printf -- "- %-40s" "Removing the extra modules directory "
+rm -rf "$DEST_EXTRA_DIR"
+printf "${C_GREEN}Done${C_RESET}\n"
+EOF
+    fi
+}
+
+install_extra_flatpak () {
+    if ! command -v flatpak >/dev/null 2>&1; then
+        printf "${C_YELLOW}Warning:${C_RESET} Extra module \"flatpak\" requires Flatpak to be installed. Skipping.\n"
+        return 1
+    fi
+
+    printf -- "- %-40s" "Installing the extra module \"flatpak\" "
+
+    mkdir -p "$DEST_EXTRA_FLATPAK_DIR/fontconfig"
+
+    # The sandbox cannot see the host's /etc/fonts, so duplicate the Fontconfig
+    # rules to a directory that is explicitly exposed to the sandbox instead.
+    for f in $FONTCONFIG_DIR/*.conf; do
+        if is_mod_blacklisted "$f"; then continue; fi
+
+        install -m 644 "$f" "$DEST_EXTRA_FLATPAK_DIR/fontconfig/$(basename "$f")"
+    done
+
+    # Generate the wrapper configuration that becomes FONTCONFIG_FILE inside
+    # the sandbox. It loads the original sandbox configuration first, followed
+    # by the lucidglyph rules, so that the sandbox defaults are preserved
+    # while the lucidglyph rules take precedence over them.
+    {
+        printf '<?xml version="1.0"?>\n'
+        printf '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">\n'
+        printf '\n'
+        printf '<fontconfig>\n'
+        printf '  <description>Load the lucidglyph configuration in flatpak sandbox</description>\n'
+        printf '\n'
+        printf '  <!-- Preload the original sandbox configuration -->\n'
+        printf '  <include>/etc/fonts/fonts.conf</include>\n'
+        printf '\n'
+        for f in "$DEST_EXTRA_FLATPAK_DIR/fontconfig"/*.conf; do
+            printf '  <include>%s</include>\n' "$f"
+        done
+        printf '</fontconfig>\n'
+    } > "$DEST_EXTRA_FLATPAK_DIR/lucidglyph-flatpak.conf"
+
+    flatpak override --system \
+        --filesystem="$DEST_EXTRA_FLATPAK_DIR:ro" \
+        --env=FONTCONFIG_FILE="$DEST_EXTRA_FLATPAK_DIR/lucidglyph-flatpak.conf"
+
+    append_metadata uninstall <<EOF
+printf -- "- %-40s" "Removing the extra module \"flatpak\" overrides "
+sed -i -e '\\|$DEST_EXTRA_FLATPAK_DIR:ro;|s|$DEST_EXTRA_FLATPAK_DIR:ro;||g' -e '\\|^FONTCONFIG_FILE=$DEST_EXTRA_FLATPAK_DIR/lucidglyph-flatpak.conf\$|d' /var/lib/flatpak/overrides/global
+printf "${C_GREEN}Done${C_RESET}\n"
+EOF
+
+    printf "${C_GREEN}Done${C_RESET}\n"
+    return 0
+}
+
 # Call the locally stored uninstaller from target machine
 call_uninstaller () {
     local lib_dir="$DEST_LIB_DIR"
@@ -655,6 +747,13 @@ OPTIONS:
                            to classic otherwise.
                            Commands: install.
 
+  -e, --extra '<modules>'
+                           Comma-separated list of extra modules to install.
+                           Extra modules integrate the project with external
+                           ecosystems and are opt-in. Currently available:
+                           flatpak.
+                           Commands: install.
+
 ENVIRONMENT VARIABLES:
   DISABLE_METADATA  Disable storing installation metadata used by subsequent
                     operations such as upgrades and uninstalls.
@@ -710,6 +809,7 @@ cmd_install () {
     install_metadata
     install_environment
     install_fontconfig
+    install_extra
     finalize_metadata
 
     printf "\n${C_BOLD}${C_GREEN}Success!${C_RESET} ${C_BOLD}Reboot to apply the changes.${C_RESET}\n"
@@ -913,6 +1013,16 @@ while [[ $# -gt 0 ]]; do
                 shift 2
             else
                 printf "${C_RED}Error:${C_RESET} $1 requires an environment method\n" >&2
+                exit 1
+            fi
+            ;;
+        -e|--extra)
+            if [[ -n "$2" ]]; then
+                IFS=',' read -ra extra_arg <<< "$2"
+                G_MODULES_EXTRA+=("${extra_arg[@]}")
+                shift 2
+            else
+                printf "${C_RED}Error:${C_RESET} $1 requires a module name\n" >&2
                 exit 1
             fi
             ;;
