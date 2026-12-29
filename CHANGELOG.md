@@ -1,4 +1,4 @@
-## Development
+## Release 0.17.0
 - Support for passing multiple module names as comma-separated values to the
   `--blacklist` (`-b`).
 
