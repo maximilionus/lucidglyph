@@ -1,0 +1,36 @@
+name: Test
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "lucidglyph.sh"
+      - ".github/workflows/test.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "lucidglyph.sh"
+      - ".github/workflows/test.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - debian:stable
+          - fedora:latest
+          - archlinux:latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run tests
+        run: tests/run-container.sh

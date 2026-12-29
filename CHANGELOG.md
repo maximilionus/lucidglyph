@@ -2,6 +2,9 @@
 - Support for passing multiple module names as comma-separated values to the
   `--blacklist` (`-b`).
 
+- Nix flake with NixOS and Home Manager modules. See the Nix section of the
+  README.
+
 
 ## Release 0.16.1
 - Check the shell version before executing the legacy metadata parser. Requires
