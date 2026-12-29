@@ -2,8 +2,8 @@
 Improvements for the Linux font rendering stack.
 
 Includes tweaks for FreeType, Fontconfig, and other components. See
-[Details](#details) for more information, and [Notes](#notes) for the list of
-after-install recommendations and known issues with their possible mitigations.
+[Details](#details) for what is tweaked, and [Notes](#notes) for post-install
+recommendations and known issues with possible workarounds.
 
 **What it does?**
 - Improves clarity of medium and small fonts.
@@ -14,17 +14,17 @@ Visual comparison is available on the project's
 [wiki page](https://github.com/maximilionus/lucidglyph/wiki/Comparison).
 
 > Note that this project is just a collection of tweaks that reflect the
-> author's vision on how font rendering should look like.
+> author's vision of how font rendering should look.
 >
-> Due to the nature of the rendering stack features used in this project being
-> still experimental or even completely not supported by most of the Linux
-> desktop environments (like proper gamma correction and blending), correct
-> rendering cannot be guaranteed in some cases.
+> Some of the rendering stack features used here are still experimental or not
+> supported by most Linux desktop environments (proper gamma correction and
+> blending, for example), so correct rendering cannot be guaranteed in some
+> cases.
 
 
 ## Usage
 ### Install
-Ensure that the components listed below are present in the system:
+Make sure the following components are present:
 - FreeType version `2.7` or later is required.
     - version `2.15.0` is recommended for correct rendering of some fonts *(see
       [#20](https://github.com/maximilionus/lucidglyph/issues/20))*.
@@ -34,7 +34,7 @@ Download the latest release from
 [the releases page](https://github.com/maximilionus/lucidglyph/releases/latest)
 _(Assets - Source code)_ and unpack it.
 
-Open the terminal in the unpacked directory and execute the command below with
+Open a terminal in the unpacked directory and run the command below with
 elevated permissions:
 
 ```sh
@@ -46,7 +46,7 @@ sudo ./lucidglyph.sh install
 Then reboot to apply the changes.
 
 ### Remove
-Use the same script from the section above with elevated permissions:
+Run the same command with elevated permissions:
 
 ```sh
 sudo ./lucidglyph.sh remove
@@ -55,37 +55,35 @@ sudo ./lucidglyph.sh remove
 Then reboot to apply the changes.
 
 ### Upgrade
-Follow the steps from the [Install](#install) section above and the script will
-request user confirmation to allow the upgrade.
+Follow the [Install](#install) steps; the script will ask for confirmation
+before upgrading.
 
 ### User Mode
 > **Warning**
 >
-> Experimental feature, expect things not to work as intended. User feedback is
+> Experimental feature - expect things not to work as intended. User feedback is
 > greatly appreciated.
 
-User mode allows the project to be installed for the current user only, without
-any need for elevated privileges (sudo) or system-wide changes.
+User mode installs the project for the current user only, without elevated
+privileges (sudo) or system-wide changes.
 
-To activate this mode, pass the `--user` (or `-u`) argument on main script run:
+To activate it, pass the `--user` (or `-u`) argument when running the main
+script:
 ```sh
 ./lucidglyph.sh --user [COMMAND]
 ```
 
 ### Blacklist
-Specific modules can be blacklisted individually, disabling the desired parts
-of the project.
+Specific modules can be blacklisted individually to disable the corresponding
+parts of the project.
 
-The blacklist should be provided through the `--blacklist` (`-b`) option when
-calling the `install` command and will be automatically preserved between
-updates. One `--blacklist` option can hold only one module name or glob pattern
-provided in literal string format (single quotes).
+Pass one module name or glob pattern per `--blacklist` (`-b`) option when
+calling the `install` command. The blacklist is automatically preserved between
+updates. Provide patterns as literal strings (single quotes).
 
-You can get the names of the modules by inspecting the contents of the
-`src/modules/` directory.
+You can find the module names in the `src/modules/` directory.
 
-The below example will prevent modules from being installed in the respective
-order:
+For example, to skip these two modules:
 - `src/modules/environment/lucidglyph-freetype-properties.conf`
 - `src/modules/fontconfig/11-lucidglyph-grayscale.conf`
 
@@ -96,7 +94,7 @@ sudo ./lucidglyph.sh install \
 ```
 
 ### Nix
-Use the NixOS module on NixOS. Use the Home Manager module on other
+Use the NixOS module on NixOS, or the Home Manager module on other
 distributions.
 
 Add the flake to your inputs:
@@ -129,8 +127,8 @@ Home Manager:
 Without flakes, import `nix/nixos.nix` or `nix/home.nix` from a copy of this
 repository.
 
-Modules are excluded with the `exclude` option, which takes the module names
-from the [Blacklist](#blacklist) section without glob patterns:
+Modules are excluded with the `exclude` option, which takes module names from
+the [Blacklist](#blacklist) section, without glob patterns:
 ```nix
 fonts.lucidglyph.exclude = [ "fontconfig/11-lucidglyph-grayscale.conf" ];
 ```
@@ -144,9 +142,8 @@ Reboot to apply the changes.
 
 ## Notes
 ### Font Recommendations
-Below are two tables of fonts that are recommended (and not) for use with this
-project. These are subjective and opinionated suggestions - lucidglyph does not
-enforce any font substitution on its own.
+These tables are subjective suggestions - lucidglyph does not enforce any font
+substitution on its own.
 
 Recommended:
 | Serif      | Sans-serif           | Monospace        |
@@ -156,9 +153,8 @@ Recommended:
 |            |                      | JetBrains Mono   |
 
 Not recommended:
-> Fonts from this table are generally not recommended for usage due to poor
-> legibility and improper geometry at small sizes after stem-darkening _(see
-> [Details](#details))_.
+> Generally not recommended due to poor legibility and improper geometry at
+> small sizes after stem-darkening _(see [Details](#details))_.
 
 | Serif      | Sans-serif           | Monospace        |
 | :--------- | :------------------  | :--------------- |
@@ -166,76 +162,67 @@ Not recommended:
 
 
 ### Font Hinting
-This project does not assign the hinting settings forcefully, only "suggesting"
-the system to use the "Slight" hinting if no other option is set. This is the
-intended behavior since hinting settings are usually really taste-dependent, so
-the final choice was left to the end user.
+This project does not force hinting settings - it only suggests the "Slight"
+hinting style if no other option is set.
 
 
 ### Flatpak
-Flatpak provides a sandboxed environment for any software run through it, which
-implies having a strict set of permissions. If the package maintainer fails to
-configure the permissions properly, which is not a rare case, access to some
-directories with important configuration files may be restricted.
+Flatpak apps run in a sandbox with strict permissions, and package maintainers
+do not always grant access to configuration directories. After a
+[per-user](#user-mode) install, font rendering may therefore differ between
+system and Flatpak software.
 
-After the [per-user](#user-mode) install, if you start noticing the differences
-in font rendering between system and Flatpak software:
-
-Execute the command below to check if the sandbox of the specific package has
-access to the per-user font configuration directory. Replace `<PACKAGE-ID>` with
-the real package name:
+To check whether a package can read the per-user font configuration directory,
+replace `<PACKAGE-ID>` with the package name and run:
 ```sh
 flatpak run --command=sh <PACKAGE-ID> \
     -c '[ ! -r "$HOME/.config/fontconfig" ] && echo "Access Denied"'
 ```
 
-If the command above outputs "Access Denied" then you will have to manually
-allow the sandbox to access the specified directory (read-only mode is
-sufficient).
+If it prints "Access Denied", manually allow the sandbox to access that
+directory (read-only is sufficient).
 
-This can be done either for this specific package:
+For this package only:
 ```sh
 flatpak override --user --filesystem=xdg-config/fontconfig:ro <PACKAGE-ID>
 ```
 
-Or create a global override that will affect all Flatpak software:
+Or as a global override for all Flatpak software:
 ```sh
 flatpak override --user --filesystem=xdg-config/fontconfig:ro
 ```
 
-> Be careful since creating global overrides may brake some Flatpak software.
+> Be careful: global overrides may break some Flatpak software.
 
-To revert this specific change, execute:
+To revert the change for a single package:
 ```sh
 flatpak override --user --nofilesystem=xdg-config/fontconfig <PACKAGE-ID>
 ```
 
-Alternatively, reset all the package permissions to defaults, also cleaning the
-entry from `~/.local/share/flatpak/overrides/`, by executing:
+Or to reset all permissions for the package (this also removes the entry from
+`~/.local/share/flatpak/overrides/`):
 ```
 flatpak override --user --reset <PACKAGE-ID>
 ```
 
 
 ### Chromium
-Starting from version 133 (February 2025), Chromium now uses the self-written
-replacement for FreeType called Fontations, as a new font system, with Skrifa
-library being responsible for rendering in it.
+Starting with version 133 (February 2025), Chromium replaced FreeType with
+Fontations as its font system, using the Skrifa library for rendering.
 
-Skrifa currently lacks any stem-darkening support[^1], which is one of the
-crucial parts of the lucidglyph project _(see [Details](#details))_.
+Skrifa currently lacks stem-darkening support[^1], which is a crucial part of
+lucidglyph _(see [Details](#details))_.
 
-In Chromium `139.0.7258` the flag that was previously used to turn back the
-FreeType rendering backend was completely removed[^2] with one of the
-contributors stating that they _"...no longer intend to carry the FreeType
-support."_[^3].
+In Chromium `139.0.7258`, the flag that previously switched back to the FreeType
+rendering backend was removed[^2], with one of the contributors stating that
+they _"...no longer intend to carry the FreeType support."_[^3]
 
-There's nothing more I can do here until the Fontations stack matures enough to
-support the required functionality other than suggest switching your browser of
-choice to any non-chromium-based one or make use of scaling and zoom features.
+Nothing more can be done here until the Fontations stack supports the required
+functionality. Until then, consider switching to a non-Chromium-based browser or
+using scaling and zoom features.
 
-For the software that is still based on older Chromium versions, you can switch
-to FreeType rendering in several ways:
+For software still based on older Chromium versions, you can switch to FreeType
+rendering in several ways:
 
 **Command Line**  
 Launch the software with the `--disable-features` flag:
@@ -249,39 +236,32 @@ $ <software> --disable-features=FontationsFontBackend
 2. Set the flag to `Disabled`.
 3. Restart the browser by closing the window.
 
-You can track the detailed progress on this issue
-[here](https://github.com/maximilionus/lucidglyph/issues/18).
+You can track the progress in [issue #18](https://github.com/maximilionus/lucidglyph/issues/18).
 
 
 ### GNOME
-While GNOME does use the grayscale anti-aliasing method by default, there are a
-few Linux distributions that change this setting to the sub-pixel method,
-making the font rendering appear incorrect after the tweaks from this project.
+GNOME uses grayscale anti-aliasing by default, but some distributions switch it
+to sub-pixel, which makes font rendering look incorrect with the tweaks from
+this project.
 
-To verify if the font anti-aliasing is configured properly:
-1. Open the terminal.
-2. Execute the command below to check and set the grayscale font anti-aliasing:
-   ```bash
-   [[ "$(gsettings get org.gnome.desktop.interface font-antialiasing)" != "'grayscale'" ]] \
-       && gsettings set org.gnome.desktop.interface font-antialiasing grayscale
-   ```
+To check the setting and restore grayscale anti-aliasing:
+```bash
+[[ "$(gsettings get org.gnome.desktop.interface font-antialiasing)" != "'grayscale'" ]] \
+    && gsettings set org.gnome.desktop.interface font-antialiasing grayscale
+```
 
-To revert the changes to a system defaults just execute this command:
+To revert to the system default:
 ```bash
 gsettings reset org.gnome.desktop.interface font-antialiasing
 ```
 
 
 ### KDE Plasma
-By default, the vanilla Plasma desktop environment does follow the Fontconfig
-rules, including the anti-aliasing settings, but in some cases this behavior
-gets overwritten, causing an improper font rendering due to misconfigured
-anti-aliasing parameters.
+Vanilla Plasma follows Fontconfig rules, including the anti-aliasing settings,
+but a regression in the KDE text rendering stack overrides them with incorrect
+anti-aliasing settings when fractional scaling is used.
 
-The problem arises due to a regression in the KDE Plasma text rendering stack,
-which forces an incorrect configuration when fractional scaling is used.
-
-This issue is already being tracked[^4] on the KDE tracker but still requires a
+The issue is already tracked on the KDE bug tracker[^4] but still requires
 manual intervention.
 
 To fix it:
@@ -291,36 +271,33 @@ To fix it:
 
 
 ### Kitty Terminal
-Rendering of some fonts dark (foreground) on light (background) _(aka light
-themes)_ in Kitty may discard most of the applied stem-darkening _(see
-[Details](#details))_ due to the nature of gamma correction. The lack of
-darkening is easily visually detectable by very thin-appearing glyphs.
+With light themes _(dark text on a light background)_, Kitty may discard most
+of the applied stem-darkening _(see [Details](#details))_ due to gamma
+correction. The glyphs will look noticeably thin.
 
-To remedy this issue, append this modified
+To fix this, append this modified
 [`text_composition_strategy`](https://sw.kovidgoyal.net/kitty/conf/#opt-kitty.text_composition_strategy)
-parameter to Kitty's user configuration file:
+parameter to your Kitty configuration:
 
 ```conf
 text_composition_strategy 1.7 0
 ```
 
-> Decrease or increase the value `1.7` to decrease or increase the emboldening
-> effect, respectively.
+> Increase or decrease the value `1.7` to make the emboldening effect stronger
+> or weaker, respectively.
 
 
 ### Sway Window Manager
-Sway Window Manager does not respect global font anti-aliasing settings,
-resulting in subpixel anti-aliasing being used instead of grayscale.
+Sway does not respect the global font anti-aliasing setting, so sub-pixel
+anti-aliasing is used instead of grayscale.
 
-To remedy this issue, append the following content to your window manager
-configuration file:
+To fix it, append the following to your window manager configuration:
 
 ```conf
 output * subpixel none
 ```
 
-For a more detailed explanation of this entry, please refer to the official
-SwayWM man page:
+For a detailed explanation, see the `sway-output` man page:
 
 ```shell
 man --pager='less -p "output <name> subpixel"' sway-output
@@ -329,46 +306,41 @@ man --pager='less -p "output <name> subpixel"' sway-output
 
 ## Details
 - Environment variables:
-   - FreeType stem-darkening for `autofitter` (including custom darkening
-     values), `type1`, `t1cid` and `cff` drivers. This feature improves
-     visibility of the medium and small-sized fonts. Especially helpful on the
-     low pixel density (LowPPI) outputs.
+   - FreeType stem-darkening for the `autofitter` (including custom darkening
+     values), `type1`, `t1cid` and `cff` drivers. Improves the visibility of
+     medium and small fonts, especially on low-PPI displays.
      [Basics Article](https://freetype.org/freetype2/docs/hinting/text-rendering-general.html)
      and
      [Usage Documentation](https://freetype.org/freetype2/docs/reference/ft2-properties.html#no-stem-darkening).
 
-   - Disable synthesized bold fonts in Qt-based software. There is an issue
-     that causes bold glyphs to appear heavy in variable fonts.
+   - Disables synthesized bold fonts in Qt-based software due to an issue that
+     makes bold glyphs appear heavy in variable fonts.
      Reports:
      [Red Hat Bugzilla](https://bugzilla.redhat.com/show_bug.cgi?id=2179854),
      [Fedora Tracker](https://pagure.io/fedora-kde/SIG/issue/461),
      [Qt Report](https://bugreports.qt.io/browse/QTBUG-112136).
 
 - Rules for Fontconfig:
-   - Enforce grayscale anti-aliasing (disable sub-pixel). Grayscale
-     anti-aliasing should be enforced in the system to make the stem-darkening
-     from the above work properly.
+   - Enforces grayscale anti-aliasing (disables sub-pixel) so that
+     stem-darkening works properly.
 
-   - Suggest the client to use the "Slight" font hinting style, which is the
-     preferred style for both preserving the original geometry and providing
-     legibility. Only applied if the target system misses any hinting
-     configuration.
+   - Suggests the "Slight" hinting style, which preserves the original geometry
+     while keeping fonts legible. Only applied when the system has no hinting
+     configuration of its own.
 
-   - Additional emboldening. This rule supplements the main FreeType
-     stem-darkening on very small glyph sizes by utilizing the built-in
-     emboldening feature of Fontconfig. There is a significant chance that some
-     software may not support this feature.
+   - Additional emboldening at very small glyph sizes, supplementing FreeType
+     stem-darkening via Fontconfig's built-in emboldening. Some software may
+     not support this feature.
 
-   - Automatic icon-type font detection. Switches off the Fontconfig emboldening
-     and hinting for such fonts to prevent glyphs from stem-darkening
-     "over-emboldening".
+   - Automatic icon-type font detection: disables Fontconfig emboldening and
+     hinting for such fonts to prevent over-emboldening.
 
-   - Manual icon-type font detection that temporarily supplements the automatic
-     mode. Same goal, targeted approach.
+   - Manual icon-type font detection for specific fonts, supplementing the
+     automatic mode. Same goal, targeted approach.
 
-   - Reject usage of "Droid Sans" family for Japanese and Chinese characters
-     and force the environment to use other fonts. Stem-darkening does not work
-     well with this typeface, causing characters over-emboldening.
+   - Rejects the "Droid Sans" family for Japanese and Chinese characters in
+     favor of other fonts: stem-darkening does not suit this typeface and causes
+     over-emboldening.
 
 
 [^1]: https://github.com/googlefonts/fontations/issues/1407
