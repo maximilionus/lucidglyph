@@ -1,22 +1,16 @@
 ## Release 0.18.0 - Development
 - New option `--env-method` to pick the environment variables install method
-  explicitly: `classic` (`/etc/environment`, or the shell profile in user
-  mode), `profile.d` (system mode only, through `/etc/profile.d`) or
-  `systemd` (environment.d). Defaults to the automatic choice.
+  explicitly. Defaults to the automatic choice. See the "Environment Method"
+  section in README.
 
 - Environment variables are now installed through systemd's `environment.d`
-  mechanism when systemd is running as PID 1 (version `233` or later):
-  `/etc/environment.d` in system mode, `~/.config/environment.d` in user mode.
-  The classic mechanism (`/etc/environment` or the shell profile) is used
-  otherwise. The installation verifies that the environment sources the
-  installed variables and warns when it does not.
+  mechanism on systemd systems, and through the classic mechanism otherwise.
+  See the "Environment Variables" section in README.
 
 - New option `--extra` (`-e`) to install opt-in extra modules that integrate
-  the project with external ecosystems. The `flatpak` extra module makes the
-  Fontconfig rules reach Flatpak sandboxes: in system mode, through a dedicated
-  directory (`/var/lib/lucidglyph`) and a global Flatpak override; in per-user
-  mode, through a user override granting the sandbox access to
-  `~/.config/fontconfig`.
+  the project with external ecosystems. The `flatpak` extra module exposes the
+  Fontconfig rules to Flatpak sandboxes. See the "Extra Modules" section in
+  README.
 
 
 ## Release 0.17.0
