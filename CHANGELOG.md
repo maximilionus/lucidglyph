@@ -12,9 +12,11 @@
   installed variables and warns when it does not.
 
 - New option `--extra` (`-e`) to install opt-in extra modules that integrate
-  the project with external ecosystems. The `flatpak` extra module (system mode
-  only) makes the Fontconfig rules reach Flatpak sandboxes through a dedicated
-  directory and a global Flatpak override.
+  the project with external ecosystems. The `flatpak` extra module makes the
+  Fontconfig rules reach Flatpak sandboxes: in system mode, through a dedicated
+  directory (`/var/lib/lucidglyph`) and a global Flatpak override; in per-user
+  mode, through a user override granting the sandbox access to
+  `~/.config/fontconfig`.
 
 
 ## Release 0.17.0
