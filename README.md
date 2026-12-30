@@ -169,8 +169,10 @@ sudo ./lucidglyph.sh install --extra flatpak
 ```
 
 Currently available:
-- `flatpak` - exposes the Fontconfig rules to Flatpak sandboxes. System mode
-  only; see the [Flatpak](#flatpak) note.
+- `flatpak` - exposes the Fontconfig rules to Flatpak sandboxes. In system
+  mode, the rules are duplicated to a dedicated directory that is exposed to
+  every sandbox; in per-user mode, the sandbox is granted read access to
+  `~/.config/fontconfig`. See the [Flatpak](#flatpak) note.
 
 
 ## Notes
@@ -238,12 +240,15 @@ Or to reset all permissions for the package (this also removes the entry from
 flatpak override --user --reset <PACKAGE-ID>
 ```
 
-For system-wide installs, the optional `flatpak` extra module
-([`--extra`](#extra-modules)) automates this: it installs the Fontconfig rules
-to a dedicated directory that is exposed to every Flatpak sandbox, and creates
-a global override that points `FONTCONFIG_FILE` to a wrapper configuration. The
-wrapper loads the sandbox's original configuration first, followed by the
-lucidglyph rules, so that the sandbox defaults are preserved.
+The optional `flatpak` extra module ([`--extra`](#extra-modules)) automates
+this. In system-wide mode, it installs the Fontconfig rules to a dedicated
+directory (`/var/lib/lucidglyph/flatpak`, which Flatpak does not reserve) that
+is exposed to every Flatpak sandbox, and creates a global override that points
+`FONTCONFIG_FILE` to a wrapper configuration. The wrapper loads the sandbox's
+original configuration first, followed by the lucidglyph rules, so that the
+sandbox defaults are preserved. In per-user mode, the rules already live in
+`~/.config/fontconfig`, so the extra module only grants the sandbox read access
+to that directory through a user override.
 
 
 ### Chromium
