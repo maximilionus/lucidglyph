@@ -75,12 +75,6 @@ DEST_FONTCONFIG_DIR_USR="$DEST_CONF_USR/fontconfig/conf.d"
 #     Optional modules that integrate the project with external ecosystems.
 #
 #     Enable them with the `--extra` option.
-#
-#     The system-wide extra directory lives under /var/lib instead of /usr:
-#     Flatpak refuses to share paths under the directories that it reserves
-#     for the sandbox (/usr, /etc, /app, /dev, /proc, /run/flatpak,
-#     /run/host, /bin, /lib, /lib32, /lib64, /sbin), and the flatpak extra
-#     module exposes this directory to the sandbox.
 DEST_EXTRA_DIR="${DESTDIR:-}${DEST_EXTRA_DIR:-/var/lib/lucidglyph}"
 DEST_EXTRA_FLATPAK_DIR="$DEST_EXTRA_DIR/flatpak"
 
@@ -377,9 +371,6 @@ printf "${C_GREEN}Done${C_RESET}\n"
 EOF
 }
 
-# Check if the environment.d mechanism can be used on this system: systemd must
-# be running as PID 1 and be new enough (v233 or later) to source the
-# environment.d drop-in directories.
 environment_d_available() {
     local pid1_version
 
@@ -425,8 +416,6 @@ EOF
     } >> "$DEST_ENVIRONMENT"
 }
 
-# Install the environment entries as a single /etc/profile.d script. Login
-# shells source /etc/profile.d, so this is a system-wide mechanism only.
 install_environment_profile_d () {
     mkdir -p "$DEST_ENVIRONMENT_PROFILED_DIR"
 
@@ -472,8 +461,6 @@ rm -f "$DEST_ENVIRONMENT_SYSTEMD_DIR/$(basename "$f")"
 EOF
     done
 
-    # Remove the directory only when it became empty; leave the parent
-    # ($DEST_CONF or $HOME/.config) untouched in both modes.
     append_metadata uninstall <<EOF
 rmdir --ignore-fail-on-non-empty "$DEST_ENVIRONMENT_SYSTEMD_DIR"
 EOF
@@ -483,9 +470,6 @@ printf "${C_GREEN}Done${C_RESET}\n"
 EOF
 }
 
-# Check that the environment actually sources the installed environment.d
-# entries, by running systemd's environment.d generator the way the user
-# manager does. Warns but does not fail the installation on mismatch.
 verify_environment_systemd () {
     printf -- "- %-40s" "Verifying the environment entries "
 
@@ -499,7 +483,6 @@ verify_environment_systemd () {
     local genfile
     genfile="$(mktemp)"
 
-    # Run the generator in an empty environment, the way systemd does.
     env -i HOME="${HOME:-/root}" "${generators[0]}" > "$genfile" 2>/dev/null || true
 
     local -a unverified=()
@@ -533,8 +516,6 @@ install_environment () {
         return 0
     fi
 
-    # The method chosen with --env-method, or the automatic choice: systemd's
-    # environment.d when available, the classic mechanism otherwise.
     local method="$G_ENV_METHOD"
     if [[ -z "$method" ]]; then
         if environment_d_available; then
@@ -602,8 +583,6 @@ install_extra () {
         case "$mod" in
             flatpak)
                 if install_extra_flatpak; then
-                    # Only the system-wide mode stores files under
-                    # $DEST_EXTRA_DIR that the uninstaller has to remove.
                     if [[ -z "$G_IS_PER_USER" ]]; then
                         extra_files=1
                     fi
@@ -633,11 +612,6 @@ install_extra_flatpak () {
     printf -- "- %-40s" "Installing the extra module \"flatpak\" "
 
     if [[ -n "$G_IS_PER_USER" ]]; then
-        # Per-user mode installs the Fontconfig rules to ~/.config/fontconfig,
-        # which is the standard Fontconfig configuration path that the sandbox
-        # reads as well. The sandbox only needs read access to it, so a single
-        # user override is all that is required - no rule duplication and no
-        # wrapper configuration.
         flatpak override --user --filesystem=xdg-config/fontconfig:ro
 
         append_metadata uninstall <<EOF
@@ -654,18 +628,12 @@ EOF
 
     mkdir -p "$DEST_EXTRA_FLATPAK_DIR/fontconfig"
 
-    # The sandbox cannot see the host's /etc/fonts, so duplicate the Fontconfig
-    # rules to a directory that is explicitly exposed to the sandbox instead.
     for f in $FONTCONFIG_DIR/*.conf; do
         if is_mod_blacklisted "$f"; then continue; fi
 
         install -m 644 "$f" "$DEST_EXTRA_FLATPAK_DIR/fontconfig/$(basename "$f")"
     done
 
-    # Generate the wrapper configuration that becomes FONTCONFIG_FILE inside
-    # the sandbox. It loads the original sandbox configuration first, followed
-    # by the lucidglyph rules, so that the sandbox defaults are preserved
-    # while the lucidglyph rules take precedence over them.
     {
         printf '<?xml version="1.0"?>\n'
         printf '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">\n'
