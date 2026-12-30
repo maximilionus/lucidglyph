@@ -75,7 +75,13 @@ DEST_FONTCONFIG_DIR_USR="$DEST_CONF_USR/fontconfig/conf.d"
 #     Optional modules that integrate the project with external ecosystems.
 #
 #     Enable them with the `--extra` option.
-DEST_EXTRA_DIR="$DEST_SHARED_DIR/extra"
+#
+#     The system-wide extra directory lives under /var/lib instead of /usr:
+#     Flatpak refuses to share paths under the directories that it reserves
+#     for the sandbox (/usr, /etc, /app, /dev, /proc, /run/flatpak,
+#     /run/host, /bin, /lib, /lib32, /lib64, /sbin), and the flatpak extra
+#     module exposes this directory to the sandbox.
+DEST_EXTRA_DIR="${DESTDIR:-}${DEST_EXTRA_DIR:-/var/lib/lucidglyph}"
 DEST_EXTRA_FLATPAK_DIR="$DEST_EXTRA_DIR/flatpak"
 
 # Colors
