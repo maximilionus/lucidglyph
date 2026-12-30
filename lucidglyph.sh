@@ -592,7 +592,7 @@ EOF
 }
 
 install_extra () {
-    local is_deployed
+    local extra_files=""
 
     if ((${#G_MODULES_EXTRA[@]} == 0)); then return 0; fi
 
@@ -601,12 +601,13 @@ install_extra () {
     for mod in "${G_MODULES_EXTRA[@]}"; do
         case "$mod" in
             flatpak)
-                if [[ -n "$G_IS_PER_USER" ]]; then
-                    printf "${C_YELLOW}Warning:${C_RESET} Extra module \"$mod\" is not supported in per-user mode. Skipping.\n"
-                    continue
+                if install_extra_flatpak; then
+                    # Only the system-wide mode stores files under
+                    # $DEST_EXTRA_DIR that the uninstaller has to remove.
+                    if [[ -z "$G_IS_PER_USER" ]]; then
+                        extra_files=1
+                    fi
                 fi
-
-                if install_extra_flatpak; then is_deployed=1; fi
                 ;;
             *)
                 printf "${C_YELLOW}Warning:${C_RESET} Skipping the non-existent extra module \"$mod\".\n"
@@ -614,7 +615,7 @@ install_extra () {
         esac
     done
 
-    if [[ -n "$is_deployed" ]]; then
+    if [[ -n "$extra_files" ]]; then
         append_metadata uninstall <<EOF
 printf -- "- %-40s" "Removing the extra modules directory "
 rm -rf "$DEST_EXTRA_DIR"
@@ -630,6 +631,26 @@ install_extra_flatpak () {
     fi
 
     printf -- "- %-40s" "Installing the extra module \"flatpak\" "
+
+    if [[ -n "$G_IS_PER_USER" ]]; then
+        # Per-user mode installs the Fontconfig rules to ~/.config/fontconfig,
+        # which is the standard Fontconfig configuration path that the sandbox
+        # reads as well. The sandbox only needs read access to it, so a single
+        # user override is all that is required - no rule duplication and no
+        # wrapper configuration.
+        flatpak override --user --filesystem=xdg-config/fontconfig:ro
+
+        append_metadata uninstall <<EOF
+printf -- "- %-40s" "Removing the extra module \"flatpak\" overrides "
+if command -v flatpak >/dev/null 2>&1; then
+    flatpak override --user --nofilesystem=xdg-config/fontconfig
+fi
+printf "${C_GREEN}Done${C_RESET}\n"
+EOF
+
+        printf "${C_GREEN}Done${C_RESET}\n"
+        return 0
+    fi
 
     mkdir -p "$DEST_EXTRA_FLATPAK_DIR/fontconfig"
 
