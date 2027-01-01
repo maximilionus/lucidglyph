@@ -522,10 +522,9 @@ verify_environment_systemd () {
 }
 
 install_environment () {
-    printf -- "- %-40s" "Appending the environment entries "
-
     # TODO: Remove in 1.0.0
     if [[ -n "$DISABLE_ENVIRONMENT" ]]; then
+        printf -- "- %-40s" "Appending the environment entries "
         printf "${C_YELLOW}Disabled${C_RESET}\n"
         return 0
     fi
@@ -538,6 +537,8 @@ install_environment () {
             method=classic
         fi
     fi
+
+    printf -- "- %-40s" "Appending the environment entries (through $method) "
 
     case "$method" in
         classic)   install_environment_classic ;;
@@ -869,6 +870,12 @@ cmd_info () {
     fi
 
     printf "Installed Version    : ${C_BLUE}%s${C_RESET}\n" "$G_M_VERSION"
+    printf "Environment Method   : "
+    if [[ -n "$G_M_ENV_METHOD" ]]; then
+        printf "${C_BLUE}%s${C_RESET}\n" "$G_M_ENV_METHOD"
+    else
+        printf "${C_BLUE}None${C_RESET}\n"
+    fi
     printf "Blacklisted Modules  : "
     if ((${#G_M_MODULES_BLACKLIST[@]})); then
         printf "${C_BLUE}%s${C_RESET}\n" "${G_M_MODULES_BLACKLIST[0]}"
