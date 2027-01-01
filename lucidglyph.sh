@@ -52,6 +52,7 @@ DEST_SHARED_DIR_USR="$DEST_USR_USR/share/lucidglyph"
 M_INFO_FILE="info" # TODO: Remove in 1.0.0
 M_VERSION_FILE="version"
 M_MODULES_BLACKLIST_FILE="modules_blacklist"
+M_ENV_METHOD_FILE="env_method"
 M_DEST_UNINSTALL_FILE="uninstaller.sh"
 
 # Environment group
@@ -103,6 +104,7 @@ declare -a G_MODULES_EXTRA=()           # Extra modules to install. Populated th
 # Global variables parsed from local metadata
 declare G_M_VERSION
 declare -a G_M_MODULES_BLACKLIST
+declare G_M_ENV_METHOD
 
 
 # Check if version $1 > $2
@@ -155,6 +157,12 @@ mod_blacklist_init() {
         && (( "${#G_M_MODULES_BLACKLIST[@]}" > 0 ))
     then
         G_MODULES_BLACKLIST_USER=("${G_M_MODULES_BLACKLIST[@]}")
+    fi
+}
+
+env_method_init() {
+    if [[ -z "$G_ENV_METHOD" ]] && [[ -n "$G_M_ENV_METHOD" ]]; then
+        G_ENV_METHOD="$G_M_ENV_METHOD"
     fi
 }
 
@@ -309,6 +317,10 @@ load_metadata () {
         # Trim the empty lines with grep so the array can then be counted correctly.
         mapfile -t G_M_MODULES_BLACKLIST < <(grep -v '^$' "$DEST_SHARED_DIR/$M_MODULES_BLACKLIST_FILE")
     fi
+
+    if [[ -f "$DEST_SHARED_DIR/$M_ENV_METHOD_FILE" ]]; then
+        G_M_ENV_METHOD="$(cat "$DEST_SHARED_DIR/$M_ENV_METHOD_FILE")"
+    fi
 }
 
 # Append the redirected content to metadata files.
@@ -322,6 +334,7 @@ append_metadata () {
     case "$mode" in
         version) path="$DEST_SHARED_DIR/$M_VERSION_FILE" ;;
         modules_blacklist) path="$DEST_SHARED_DIR/$M_MODULES_BLACKLIST_FILE" ;;
+        env_method) path="$DEST_SHARED_DIR/$M_ENV_METHOD_FILE" ;;
         uninstall) path="$DEST_LIB_DIR/$M_DEST_UNINSTALL_FILE" ;;
         *) printf "${C_YELLOW}Warning: append_metadata wrong argument.${C_RESET}" ;;
     esac
@@ -340,6 +353,7 @@ install_metadata () {
     mkdir -p "$DEST_SHARED_DIR"
     touch "$DEST_SHARED_DIR/$M_VERSION_FILE"
     touch "$DEST_SHARED_DIR/$M_MODULES_BLACKLIST_FILE"
+    touch "$DEST_SHARED_DIR/$M_ENV_METHOD_FILE"
 
     mkdir -p "$DEST_LIB_DIR"
     touch "$DEST_LIB_DIR/$M_DEST_UNINSTALL_FILE"
@@ -530,6 +544,8 @@ install_environment () {
         profile.d) install_environment_profile_d ;;
         systemd)   install_environment_systemd ;;
     esac
+
+    printf '%s\n' "$method" | append_metadata env_method
 
     printf "${C_GREEN}Done${C_RESET}\n"
 
@@ -741,6 +757,7 @@ OPTIONS:
                            systemd when systemd is running as PID 1, and
                            to classic otherwise.
                            Commands: install.
+                           Stored.
 
   -e, --extra '<modules>'
                            Comma-separated list of extra modules to install.
@@ -778,6 +795,7 @@ cmd_install () {
     check_root
     load_metadata
     mod_blacklist_init
+    env_method_init
     mod_blacklist_checkup
 
     local needs_reinstall
