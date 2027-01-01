@@ -5,8 +5,8 @@
 
 - The environment variables install method is now stored in the installation
   metadata: the `info` command displays it, the `install` command prints the
-  method it uses, and, like the `--blacklist` option, the method is preserved
-  between project updates unless overridden by `--env-method`.
+  method it uses, and the method is preserved between project updates unless
+  overridden by `--env-method`.
 
 - Environment variables are now installed through systemd's `environment.d`
   mechanism on systemd systems, and through the classic mechanism otherwise.
