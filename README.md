@@ -57,6 +57,22 @@ Then reboot to apply the changes.
 Follow the [Install](#install) steps; the script will ask for confirmation
 before upgrading.
 
+### Configure
+Run the interactive configuration wizard:
+
+```sh
+./lucidglyph.sh configure
+```
+
+The wizard asks about the installation options step by step: the installation
+mode (system-wide or per-user), the FreeType stem darkening parameters (with
+a visual graph; adjust the control points with the arrow keys), which modules
+to install, the environment variables install method and the extra modules.
+Upon confirming the summary, the installation runs right away.
+
+The wizard accepts the same [OPTIONS](#usage) as the `install` command; they
+serve as the wizard's initial values.
+
 ### Nix
 Use the NixOS module on NixOS, or the Home Manager module on other
 distributions.

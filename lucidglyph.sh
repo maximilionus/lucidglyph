@@ -89,6 +89,14 @@ C_BLUE="\e[0;34m"
 C_WHITE="\e[0;37m"
 C_GRAY="\e[0;90m"
 
+# Convert the color variables to real escape sequences so they can be used both
+# as printf format strings (as above) and as plain strings (by the TUI wizard,
+# which draws frames with printf '%s').
+for _c in C_RESET C_BOLD C_RED C_GREEN C_YELLOW C_BLUE C_WHITE C_GRAY; do
+    printf -v "$_c" '%b' "${!_c}"
+done
+unset _c
+
 # Marker for tracking the appended content
 MARKER_START="### START OF $(echo "${NAME^^}") $VERSION CONTENT ###"
 MARKER_WARNING="# !! DO NOT PUT ANY USER CONFIGURATIONS INSIDE THIS BLOCK !!"
@@ -100,6 +108,11 @@ declare G_ENV_METHOD=""                 # Environment variables install method. 
 declare -a G_MODULES_BLACKLIST=()       # Hardcoded system module blacklist
 declare -a G_MODULES_BLACKLIST_USER=()  # User blacklist. Populated through `--blacklist` option.
 declare -a G_MODULES_EXTRA=()           # Extra modules to install. Populated through `--extra` option.
+
+# Set by the configure wizard once the module selection has been finalized
+# through the TUI, so that mod_blacklist_init() does not reseed it from the
+# installed metadata.
+declare G_WIZ_BLACKLIST_FINAL=""
 
 # Global variables parsed from local metadata
 declare G_M_VERSION
@@ -153,6 +166,10 @@ EOF
 }
 
 mod_blacklist_init() {
+    # The configuration wizard finalizes the blacklist itself; do not reseed
+    # it from the metadata in that case.
+    [[ -n "$G_WIZ_BLACKLIST_FINAL" ]] && return 0
+
     if (( ${#G_MODULES_BLACKLIST_USER[@]} == 0 )) \
         && (( "${#G_M_MODULES_BLACKLIST[@]}" > 0 ))
     then
@@ -237,6 +254,22 @@ get_shell_conf() {
             echo ""
             ;;
     esac
+}
+
+# Redirect the installation destination paths to the per-user locations.
+apply_user_mode_paths() {
+    local shell_config
+    shell_config="$(get_shell_conf)"
+    if [[ -z "$shell_config" ]]; then
+        printf "${C_RED}Error:${C_RESET} Per-user mode is supported only under bash, zsh and other sh (POSIX) shells.\n"
+        exit 1
+    fi
+
+    DEST_ENVIRONMENT="$shell_config"
+    DEST_ENVIRONMENT_SYSTEMD_DIR="$DEST_ENVIRONMENT_SYSTEMD_DIR_USR"
+    DEST_FONTCONFIG_DIR="$DEST_FONTCONFIG_DIR_USR"
+    DEST_SHARED_DIR="$DEST_SHARED_DIR_USR"
+    DEST_LIB_DIR="$DEST_SHARED_DIR_USR" # I hate this. But it works. For now.
 }
 
 # Parse and load the old installation information.
@@ -732,6 +765,8 @@ unless overwritten by the OPTIONS.
 
 COMMANDS:
   install  Install, reinstall, or upgrade the project
+  configure  Interactive wizard to set up the installation options. Accepts
+           the OPTIONS below, which serve as the wizard's initial values.
   remove   Remove the installed project
   info     Detect and display existing installation information
   help     Show this help message
@@ -886,6 +921,844 @@ cmd_info () {
     else
         printf "${C_BLUE}None${C_RESET}\n"
     fi
+}
+
+
+# ------------------------------------------------------------------------------
+# Interactive configuration wizard (pure bash TUI)
+#
+# Launched via the "configure" command. Asks about the installation options
+# step by step: installation mode, FreeType stem darkening parameters (with a
+# visual graph), module selection, environment variables install method and
+# extra modules. Upon confirmation, runs the installation.
+# ------------------------------------------------------------------------------
+
+WIZ_KEY=""
+WIZ_ROWS=24
+WIZ_COLS=80
+WIZ_STTY_SAVED=""
+WIZ_REV=$'\e[7m'
+
+# Stem darkening editor state: x1,y1,x2,y2,x3,y3,x4,y4
+WIZ_DARKEN=(500 400 1000 400 2500 400 4000 0)
+WIZ_DARKEN_DEFAULT=(500 400 1000 400 2500 400 4000 0)
+WIZ_DARKEN_IDX=0          # Selected control point, 0..3
+WIZ_DARKEN_COARSE=""      # Empty: fine steps; "1": coarse steps
+
+# Generic menu state
+WIZ_MENU_TITLE=""
+WIZ_MENU_NOTE=""
+WIZ_MENU_ITEMS=()          # Items encoded as "T;text", T: H header, S select, C check
+WIZ_MENU_IDS=()            # Parallel array; IDs for S/C items, empty for H
+WIZ_MENU_ON=()             # Check state for C items
+WIZ_MENU_IDX=0
+
+# Final choices
+WIZ_MODE="system"          # system | user
+WIZ_ENV_METHOD_CHOICE="auto"
+WIZ_FLATPAK_ON=0
+WIZ_MOD_COUNT_ON=0          # Modules selected in the module step
+WIZ_MOD_COUNT_OFF=0          # Modules deselected (blacklisted) in the module step
+
+# Put the terminal into the raw-ish mode required by the TUI.
+wiz_tui_setup() {
+    if [[ ! -t 0 || ! -t 1 ]]; then
+        printf "${C_RED}Error:${C_RESET} The configure wizard requires an interactive terminal.\n" >&2
+        exit 1
+    fi
+
+    WIZ_STTY_SAVED="$(stty -g 2>/dev/null)" || WIZ_STTY_SAVED=""
+    if [[ -n "$WIZ_STTY_SAVED" ]]; then
+        stty -echo -icanon min 1 time 0 2>/dev/null || true
+    fi
+
+    trap 'wiz_tui_restore; exit 130' INT
+    trap 'wiz_tui_restore; exit 143' TERM
+    trap 'wiz_tui_restore' EXIT
+
+    printf '\e[?25l'
+    wiz_term_size
+}
+
+# Restore the terminal settings and leave the TUI mode. Idempotent.
+wiz_tui_restore() {
+    trap - EXIT INT TERM
+    printf '\e[?25h'
+    if [[ -n "$WIZ_STTY_SAVED" ]]; then
+        stty "$WIZ_STTY_SAVED" 2>/dev/null || true
+        WIZ_STTY_SAVED=""
+    fi
+}
+
+# Refresh the cached terminal dimensions.
+wiz_term_size() {
+    local s
+    s="$(stty size 2>/dev/null)" || s=""
+    if [[ "$s" =~ ^([0-9]+)[[:space:]]+([0-9]+)$ ]]; then
+        WIZ_ROWS="${BASH_REMATCH[1]}"
+        WIZ_COLS="${BASH_REMATCH[2]}"
+    fi
+    if (( WIZ_COLS < 40 )); then WIZ_COLS=40; fi
+    if (( WIZ_ROWS < 12 )); then WIZ_ROWS=12; fi
+}
+
+# Read a single key press into WIZ_KEY.
+# Sets one of: up down left right enter tab space quit esc char:<c>
+wiz_read_key() {
+    local k seq
+    if ! IFS= read -rsN1 k; then
+        WIZ_KEY="quit"
+        return 0
+    fi
+
+    case "$k" in
+        $'\e')
+            seq=""
+            if IFS= read -rsN2 -t 0.5 seq; then
+                case "$seq" in
+                    \[A|OA) WIZ_KEY="up" ;;
+                    \[B|OB) WIZ_KEY="down" ;;
+                    \[C|OC) WIZ_KEY="right" ;;
+                    \[D|OD) WIZ_KEY="left" ;;
+                    *) WIZ_KEY="esc" ;;
+                esac
+            else
+                WIZ_KEY="esc"
+            fi
+            ;;
+        $'\n'|$'\r') WIZ_KEY="enter" ;;
+        $'\t') WIZ_KEY="tab" ;;
+        ' ') WIZ_KEY="space" ;;
+        *) WIZ_KEY="char:$k" ;;
+    esac
+}
+
+# Draw the global WIZ_LINES array as a full frame.
+wiz_draw() {
+    local out=$'\e[H'
+    local first=1 line
+    for line in "${WIZ_LINES[@]}"; do
+        if (( first )); then first=0; else out+=$'\n'; fi
+        out+=$'\e[2K'"$line"
+    done
+    out+=$'\e[0J'
+    printf '%s' "$out"
+}
+
+# Clip $1 to $2 display columns (assumes ASCII), appending "..." when cut.
+wiz_clip() {
+    local s="$1" n="$2"
+    if (( n < 8 )); then n=8; fi
+    if (( ${#s} > n )); then
+        printf '%s...' "${s:0:n-3}"
+    else
+        printf '%s' "$s"
+    fi
+}
+
+# Leave the wizard without making any changes.
+wiz_abort() {
+    wiz_tui_restore
+    printf "\n${C_YELLOW}Configuration aborted. No changes were made.${C_RESET}\n"
+    exit 0
+}
+
+# Move WIZ_MENU_IDX by $1 (-1/+1), skipping header items.
+wiz_menu_move() {
+    local delta="$1"
+    local n="${#WIZ_MENU_ITEMS[@]}"
+    local i="$WIZ_MENU_IDX"
+    local guard=0
+
+    if (( n == 0 )); then return 0; fi
+
+    i=$(( (i + delta) % n ))
+    if (( i < 0 )); then i=$(( i + n )); fi
+
+    while :; do
+        case "${WIZ_MENU_ITEMS[$i]}" in
+            H\;* )
+                i=$(( (i + delta) % n ))
+                if (( i < 0 )); then i=$(( i + n )); fi
+                guard=$(( guard + 1 ))
+                if (( guard >= n )); then break; fi
+                ;;
+            * ) break ;;
+        esac
+    done
+
+    WIZ_MENU_IDX="$i"
+}
+
+# Run a generic list screen built from WIZ_MENU_ITEMS.
+#
+# Item encoding: "T;text" where T is one of:
+#   H - group header (not selectable)
+#   S - selectable option (radio behaviour: Enter picks the highlighted one)
+#   C - checkable option (Space toggles; state kept in WIZ_MENU_ON)
+#
+# After confirmation, WIZ_MENU_IDX holds the highlighted item's index.
+wiz_menu_run() {
+    local n="${#WIZ_MENU_ITEMS[@]}"
+    local confirmed=""
+    local view_h top=0
+    local i item t text marker seg
+    local key
+
+    if (( n == 0 )); then return 0; fi
+
+    # Point the initial index at the first selectable item.
+    local guard=0
+    while (( guard < n )); do
+        case "${WIZ_MENU_ITEMS[$WIZ_MENU_IDX]}" in
+            H\;* )
+                WIZ_MENU_IDX=$(( (WIZ_MENU_IDX + 1) % n ))
+                guard=$(( guard + 1 ))
+                ;;
+            * ) break ;;
+        esac
+    done
+
+    while [[ -z "$confirmed" ]]; do
+        wiz_term_size
+
+        view_h=$(( WIZ_ROWS - 7 ))
+        if (( view_h < 1 )); then view_h=1; fi
+
+        # Scroll the window so the highlighted item stays visible.
+        if (( n > view_h )); then
+            if (( WIZ_MENU_IDX < top )); then top="$WIZ_MENU_IDX"; fi
+            if (( WIZ_MENU_IDX >= top + view_h )); then top=$(( WIZ_MENU_IDX - view_h + 1 )); fi
+        else
+            top=0
+        fi
+
+        local sep
+        sep="$(printf '%*s' "$(( WIZ_COLS - 2 ))" '')"
+        sep="${sep// /-}"
+
+        local -a lines=()
+        lines+=( " ${C_BOLD}${WIZ_MENU_TITLE}${C_RESET}" )
+        lines+=( " ${C_GRAY}${sep}${C_RESET}" )
+
+        local shown=0
+        for (( i = top; i < n && shown < view_h; i++, shown++ )); do
+            item="${WIZ_MENU_ITEMS[$i]}"
+            t="${item:0:1}"
+            text="${item:2}"
+
+            if [[ "$t" == "H" ]]; then
+                lines+=( " ${C_GRAY}${text}${C_RESET}" )
+                continue
+            fi
+
+            if [[ "$t" == "S" ]]; then
+                if (( i == WIZ_MENU_IDX )); then marker="( *)"; else marker="( )"; fi
+            else
+                if (( WIZ_MENU_ON[$i] )); then marker="[x]"; else marker="[ ]"; fi
+            fi
+
+            seg=" $(printf '%-6s' "$marker")$(wiz_clip "$text" "$(( WIZ_COLS - 10 ))")"
+            if (( i == WIZ_MENU_IDX )); then
+                lines+=( "${WIZ_REV}${seg}${C_RESET}" )
+            else
+                lines+=( "$seg" )
+            fi
+        done
+
+        lines+=( "" )
+        lines+=( " ${C_GRAY}${WIZ_MENU_NOTE}${C_RESET}" )
+
+        WIZ_LINES=( "${lines[@]}" )
+        wiz_draw
+
+        wiz_read_key
+        case "$WIZ_KEY" in
+            up) wiz_menu_move -1 ;;
+            down) wiz_menu_move 1 ;;
+            space)
+                item="${WIZ_MENU_ITEMS[$WIZ_MENU_IDX]}"
+                if [[ "${item:0:1}" == "C" ]]; then
+                    WIZ_MENU_ON["$WIZ_MENU_IDX"]=$(( 1 - WIZ_MENU_ON["$WIZ_MENU_IDX"] ))
+                else
+                    confirmed=1
+                fi
+                ;;
+            enter) confirmed=1 ;;
+            quit|esc|char:q|char:Q) wiz_abort ;;
+        esac
+    done
+}
+
+# Welcome screen.
+wiz_screen_welcome() {
+    local key
+    while :; do
+        wiz_term_size
+
+        WIZ_LINES=(
+            ""
+            "  ${C_BOLD}${NAME}, version ${VERSION}${C_RESET}"
+            ""
+            "  This wizard will ask about the installation options:"
+            ""
+            "    - installation mode (system-wide or per-user)"
+            "    - FreeType stem darkening parameters (with a visual graph)"
+            "    - which modules to install (fontconfig, environment)"
+            "    - environment variables install method"
+            "    - extra modules"
+            ""
+            "  Press Enter to begin, or q to quit."
+        )
+        wiz_draw
+
+        wiz_read_key
+        case "$WIZ_KEY" in
+            enter|space) break ;;
+            quit|esc|char:q|char:Q) wiz_abort ;;
+        esac
+    done
+}
+
+# Step: installation mode (system-wide or per-user).
+wiz_step_mode() {
+    WIZ_MENU_TITLE="Installation mode"
+    WIZ_MENU_NOTE="Up/Down: move   Enter/Space: select   q: quit"
+    WIZ_MENU_ITEMS=()
+    WIZ_MENU_IDS=()
+    WIZ_MENU_ON=()
+    WIZ_MENU_IDX=0
+
+    WIZ_MENU_ITEMS+=( "S;System-wide (requires root)" )
+    WIZ_MENU_IDS+=( "system" )
+    WIZ_MENU_ON+=( 0 )
+
+    if [[ -n "$(get_shell_conf)" ]]; then
+        WIZ_MENU_ITEMS+=( "S;Per-user (installs into \$HOME; experimental)" )
+        WIZ_MENU_IDS+=( "user" )
+        WIZ_MENU_ON+=( 0 )
+    fi
+
+    if [[ "$WIZ_MODE" == "user" ]]; then
+        # Highlight the per-user entry if present.
+        local i
+        for i in "${!WIZ_MENU_IDS[@]}"; do
+            if [[ "${WIZ_MENU_IDS[$i]}" == "user" ]]; then
+                WIZ_MENU_IDX="$i"
+                break
+            fi
+        done
+    fi
+
+    wiz_menu_run
+
+    WIZ_MODE="${WIZ_MENU_IDS[$WIZ_MENU_IDX]}"
+}
+
+# Parse the darkening parameters defaults from the environment module file.
+wiz_darkening_parse_defaults() {
+    local f="$ENVIRONMENT_DIR/lucidglyph-freetype-properties.conf"
+    local line
+
+    if [[ -f "$f" ]]; then
+        line="$(sed -nE 's/.*darkening-parameters=([0-9][0-9,]*).*/\1/p' "$f" | head -n1)"
+        if [[ "$line" =~ ^[0-9]+(,[0-9]+){7}$ ]]; then
+            local -a parsed
+            IFS=',' read -ra parsed <<< "$line"
+            WIZ_DARKEN_DEFAULT=( "${parsed[@]}" )
+        fi
+    fi
+
+    WIZ_DARKEN=( "${WIZ_DARKEN_DEFAULT[@]}" )
+}
+
+# Adjust the X value of the selected control point by the current step size.
+# Keeps the X values non-decreasing: each point is clamped between its
+# neighbours (0 for the first one, 65535 for the last one, as required by
+# FreeType).
+wiz_darken_adjust_x() {
+    local dir="$1"
+    local i="$WIZ_DARKEN_IDX"
+    local step=50
+    if (( WIZ_DARKEN_COARSE )); then step=500; fi
+
+    local cur="${WIZ_DARKEN[2*i]}"
+    local lo=0 hi=65535
+    if (( i > 0 )); then lo="${WIZ_DARKEN[2*i-2]}"; fi
+    if (( i < 3 )); then hi="${WIZ_DARKEN[2*i+2]}"; fi
+
+    local nv=$(( cur + dir * step ))
+    if (( nv < lo )); then nv="$lo"; fi
+    if (( nv > hi )); then nv="$hi"; fi
+
+    WIZ_DARKEN[2*i]="$nv"
+}
+
+# Adjust the Y value of the selected control point by the current step size.
+# Y is hard-capped at 500 by FreeType.
+wiz_darken_adjust_y() {
+    local dir="$1"
+    local i="$WIZ_DARKEN_IDX"
+    local step=10
+    if (( WIZ_DARKEN_COARSE )); then step=50; fi
+
+    local cur="${WIZ_DARKEN[2*i+1]}"
+    local nv=$(( cur + dir * step ))
+    if (( nv < 0 )); then nv=0; fi
+    if (( nv > 500 )); then nv=500; fi
+
+    WIZ_DARKEN[2*i+1]="$nv"
+}
+
+# Print the darkening amount interpolated for the stem width $1, following the
+# piecewise linear curve defined by the four control points.
+wiz_interp_y() {
+    local x="$1"
+    local -a X=("${WIZ_DARKEN[0]}" "${WIZ_DARKEN[2]}" "${WIZ_DARKEN[4]}" "${WIZ_DARKEN[6]}")
+    local -a Y=("${WIZ_DARKEN[1]}" "${WIZ_DARKEN[3]}" "${WIZ_DARKEN[5]}" "${WIZ_DARKEN[7]}")
+    local i dx y
+
+    if (( x <= X[0] )); then printf '%s' "${Y[0]}"; return; fi
+    if (( x >= X[3] )); then printf '%s' "${Y[3]}"; return; fi
+
+    for (( i = 0; i < 3; i++ )); do
+        if (( x <= X[i+1] )); then
+            dx=$(( X[i+1] - X[i] ))
+            if (( dx == 0 )); then
+                y="${Y[i+1]}"
+            else
+                y=$(( Y[i] + (Y[i+1] - Y[i]) * (x - X[i]) / dx ))
+            fi
+            printf '%s' "$y"
+            return
+        fi
+    done
+}
+
+# Step: FreeType stem darkening parameters editor with a visual graph.
+wiz_step_darkening() {
+    local i r c xval y row ch step mode_txt
+    local gw gh xmax
+    local -a grid
+    local -a lines
+
+    while :; do
+        wiz_term_size
+
+        gw=$(( WIZ_COLS - 10 ))
+        if (( gw < 16 )); then gw=16; fi
+        if (( gw > 100 )); then gw=100; fi
+        gh=$(( WIZ_ROWS - 13 ))
+        if (( gh < 5 )); then gh=5; fi
+
+        # X axis range: 0..max(8000, largest X), rounded up to 1000.
+        xmax=8000
+        for i in 0 2 4 6; do
+            if (( WIZ_DARKEN[$i] > xmax )); then xmax="${WIZ_DARKEN[$i]}"; fi
+        done
+        xmax=$(( (xmax + 999) / 1000 * 1000 ))
+
+        # Build the character grid.
+        for (( r = 0; r < gh; r++ )); do
+            grid[r]="$(printf "%${gw}s" '')"
+        done
+
+        # The interpolated curve.
+        for (( c = 0; c < gw; c++ )); do
+            xval=$(( c * xmax / (gw - 1) ))
+            y="$(wiz_interp_y "$xval")"
+            row=$(( gh - 1 - y * (gh - 1) / 500 ))
+            if (( row >= 0 && row < gh )); then
+                grid[row]="${grid[row]:0:c}*${grid[row]:c+1}"
+            fi
+        done
+
+        # The control points.
+        for (( i = 0; i < 4; i++ )); do
+            xval="${WIZ_DARKEN[2*i]}"
+            y="${WIZ_DARKEN[2*i+1]}"
+            c=$(( xval * (gw - 1) / xmax ))
+            row=$(( gh - 1 - y * (gh - 1) / 500 ))
+            ch='o'
+            if (( i == WIZ_DARKEN_IDX )); then ch='@'; fi
+            grid[row]="${grid[row]:0:c}${ch}${grid[row]:c+1}"
+        done
+
+        if (( WIZ_DARKEN_COARSE )); then mode_txt="COARSE"; else mode_txt="fine"; fi
+        step="$(( WIZ_DARKEN_COARSE ? 500 : 50 ))/$(( WIZ_DARKEN_COARSE ? 50 : 10 ))"
+
+        local sep
+        sep="$(printf '%*s' "$(( WIZ_COLS - 2 ))" '')"
+        sep="${sep// /-}"
+
+        lines=()
+        lines+=( " ${C_BOLD}Stem darkening parameters${C_RESET}  [${mode_txt} steps: X +/-${step%%/*}, Y +/-${step##*/}]" )
+        lines+=( " ${C_GRAY}${sep}${C_RESET}" )
+
+        for (( r = 0; r < gh; r++ )); do
+            local ylab="   "
+            if (( r == 0 || r == gh - 1 || r == (gh + 1) / 2 )); then
+                ylab="$(printf '%3s' "$(( (gh - 1 - r) * 500 / (gh - 1) ))")"
+            fi
+            lines+=( " ${C_GRAY}${ylab}${C_RESET} |${grid[r]}| " )
+        done
+
+        # X axis labels.
+        local xlab
+        xlab="$(printf "%${gw}s" '')"
+        xlab="0${xlab:1}"
+        local es hs ht
+        ht="$(( xmax / 2 ))"
+        hs=$(( xmax / 2 * (gw - 1) / xmax - ${#ht} / 2 ))
+        if (( hs < 0 )); then hs=0; fi
+        xlab="${xlab:0:hs}${ht}${xlab:hs+${#ht}}"
+        ht="$xmax"
+        es=$(( gw - ${#ht} ))
+        xlab="${xlab:0:es}${ht}${xlab:es+${#ht}}"
+        lines+=( "     ${C_GRAY}${xlab}${C_RESET}" )
+
+        # Current values, the selected point highlighted.
+        local vals=""
+        for (( i = 0; i < 4; i++ )); do
+            local seg="P$(( i + 1 )): ${WIZ_DARKEN[2*i]},${WIZ_DARKEN[2*i+1]}"
+            if (( i == WIZ_DARKEN_IDX )); then
+                seg="${WIZ_REV} ${seg} ${C_RESET}"
+            fi
+            vals+="  ${seg}"
+        done
+        lines+=( "" )
+        lines+=( "${vals}" )
+        lines+=( " ${C_GRAY}Left/Right: X (+/-50/500)  Up/Down: Y (+/-10/50)  Tab or 1-4: select point${C_RESET}" )
+        lines+=( " ${C_GRAY}m: fine/coarse steps  r: reset  Enter: continue  q: quit${C_RESET}" )
+
+        WIZ_LINES=( "${lines[@]}" )
+        wiz_draw
+
+        wiz_read_key
+        case "$WIZ_KEY" in
+            left) wiz_darken_adjust_x -1 ;;
+            right) wiz_darken_adjust_x 1 ;;
+            up) wiz_darken_adjust_y 1 ;;
+            down) wiz_darken_adjust_y -1 ;;
+            tab) WIZ_DARKEN_IDX=$(( (WIZ_DARKEN_IDX + 1) % 4 )) ;;
+            char:1) WIZ_DARKEN_IDX=0 ;;
+            char:2) WIZ_DARKEN_IDX=1 ;;
+            char:3) WIZ_DARKEN_IDX=2 ;;
+            char:4) WIZ_DARKEN_IDX=3 ;;
+            char:m|char:M)
+                if (( WIZ_DARKEN_COARSE )); then WIZ_DARKEN_COARSE=""; else WIZ_DARKEN_COARSE=1; fi
+                ;;
+            char:r|char:R) WIZ_DARKEN=( "${WIZ_DARKEN_DEFAULT[@]}" ) ;;
+            enter) break ;;
+            quit|esc|char:q|char:Q) wiz_abort ;;
+        esac
+    done
+}
+
+# Print a short description for the module at the relative path $1.
+wiz_mod_description() {
+    local rel="$1"
+    local f="$MODULES_DIR/$rel"
+    local desc=""
+
+    if [[ -f "$f" ]]; then
+        desc="$(sed -nE 's:.*<description>([^<]*)</description>.*:\1:p' "$f" | head -n1)"
+    fi
+
+    if [[ -z "$desc" ]]; then
+        case "$rel" in
+            environment/lucidglyph-freetype-properties.conf)
+                desc="FreeType engine properties, including the stem darkening parameters"
+                ;;
+            environment/lucidglyph-qt-vf-no-synthesized-bold.conf)
+                desc="Disable synthesized bold in Qt applications"
+                ;;
+            *)
+                desc="Module $rel"
+                ;;
+        esac
+    fi
+
+    printf '%s' "$desc"
+}
+
+# Step: module selection (checkbox list over all module groups).
+wiz_step_modules() {
+    WIZ_MENU_TITLE="Module selection"
+    WIZ_MENU_NOTE="Up/Down: move   Space: toggle   Enter: continue   q: quit"
+    WIZ_MENU_ITEMS=()
+    WIZ_MENU_IDS=()
+    WIZ_MENU_ON=()
+    WIZ_MENU_IDX=0
+    WIZ_MENU_ON=()
+
+    local f rel on
+
+    WIZ_MENU_ITEMS+=( "H;Environment variables group" )
+    WIZ_MENU_IDS+=( "" )
+    WIZ_MENU_ON+=( 0 )
+
+    for f in "$ENVIRONMENT_DIR"/*.conf; do
+        rel="environment/$(basename "$f")"
+        on=1
+        if is_mod_blacklisted "$f"; then on=0; fi
+        WIZ_MENU_ITEMS+=( "C;${rel} - $(wiz_clip "$(wiz_mod_description "$rel")" 50)" )
+        WIZ_MENU_IDS+=( "$rel" )
+        WIZ_MENU_ON+=( "$on" )
+    done
+
+    WIZ_MENU_ITEMS+=( "H;Fontconfig group" )
+    WIZ_MENU_IDS+=( "" )
+    WIZ_MENU_ON+=( 0 )
+
+    for f in "$FONTCONFIG_DIR"/*.conf; do
+        rel="fontconfig/$(basename "$f")"
+        on=1
+        if is_mod_blacklisted "$f"; then on=0; fi
+        WIZ_MENU_ITEMS+=( "C;${rel} - $(wiz_clip "$(wiz_mod_description "$rel")" 50)" )
+        WIZ_MENU_IDS+=( "$rel" )
+        WIZ_MENU_ON+=( "$on" )
+    done
+
+    wiz_menu_run
+
+    # The wizard selection is authoritative: rebuild the blacklist from the
+    # checkbox state. Deselected modules are blacklisted by their exact
+    # relative paths.
+    G_MODULES_BLACKLIST_USER=()
+    local i
+    for i in "${!WIZ_MENU_IDS[@]}"; do
+        if [[ -n "${WIZ_MENU_IDS[$i]}" ]] && (( ! WIZ_MENU_ON[$i] )); then
+            G_MODULES_BLACKLIST_USER+=( "${WIZ_MENU_IDS[$i]}" )
+        fi
+    done
+    G_WIZ_BLACKLIST_FINAL=1
+
+    # Remember the counts for the summary screen: the WIZ_MENU_* state will
+    # be overwritten by the subsequent menu steps.
+    local on_count=0 off_count=0
+    for i in "${!WIZ_MENU_IDS[@]}"; do
+        if [[ -n "${WIZ_MENU_IDS[$i]}" ]]; then
+            if (( WIZ_MENU_ON[$i] )); then on_count=$(( on_count + 1 )); else off_count=$(( off_count + 1 )); fi
+        fi
+    done
+    WIZ_MOD_COUNT_ON="$on_count"
+    WIZ_MOD_COUNT_OFF="$off_count"
+}
+
+# Step: environment variables install method.
+wiz_step_env_method() {
+    WIZ_MENU_TITLE="Environment variables install method"
+    WIZ_MENU_NOTE="Up/Down: move   Enter/Space: select   q: quit"
+    WIZ_MENU_ITEMS=()
+    WIZ_MENU_IDS=()
+    WIZ_MENU_ON=()
+    WIZ_MENU_IDX=0
+
+    WIZ_MENU_ITEMS+=( "S;auto - pick systemd when available, classic otherwise" )
+    WIZ_MENU_IDS+=( "auto" )
+    WIZ_MENU_ON+=( 0 )
+
+    WIZ_MENU_ITEMS+=( "S;systemd - environment.d drop-in files" )
+    WIZ_MENU_IDS+=( "systemd" )
+    WIZ_MENU_ON+=( 0 )
+
+    local classic_txt
+    if [[ "$WIZ_MODE" == "user" ]]; then
+        classic_txt="classic - append to $(get_shell_conf)"
+    else
+        classic_txt="classic - append to $DEST_CONF/environment"
+    fi
+    WIZ_MENU_ITEMS+=( "S;$classic_txt" )
+    WIZ_MENU_IDS+=( "classic" )
+    WIZ_MENU_ON+=( 0 )
+
+    if [[ "$WIZ_MODE" != "user" ]]; then
+        WIZ_MENU_ITEMS+=( "S;profile.d - a script in $DEST_CONF/profile.d (system mode only)" )
+        WIZ_MENU_IDS+=( "profile.d" )
+        WIZ_MENU_ON+=( 0 )
+    fi
+
+    # Seed the selection from the effective method (CLI option or metadata).
+    local i
+    for i in "${!WIZ_MENU_IDS[@]}"; do
+        if [[ "${WIZ_MENU_IDS[$i]}" == "$G_ENV_METHOD" ]]; then
+            WIZ_MENU_IDX="$i"
+            break
+        fi
+    done
+
+    wiz_menu_run
+
+    WIZ_ENV_METHOD_CHOICE="${WIZ_MENU_IDS[$WIZ_MENU_IDX]}"
+}
+
+# Step: extra modules opt-in.
+wiz_step_extra() {
+    WIZ_MENU_TITLE="Extra modules"
+    WIZ_MENU_NOTE="Up/Down: move   Space: toggle   Enter: continue   q: quit"
+    WIZ_MENU_ITEMS=()
+    WIZ_MENU_IDS=()
+    WIZ_MENU_ON=()
+    WIZ_MENU_IDX=0
+
+    local on=0 m
+    for m in "${G_MODULES_EXTRA[@]}"; do
+        if [[ "$m" == "flatpak" ]]; then on=1; fi
+    done
+
+    WIZ_MENU_ITEMS+=( "C;flatpak - expose the fontconfig rules to Flatpak sandboxes" )
+    WIZ_MENU_IDS+=( "flatpak" )
+    WIZ_MENU_ON+=( "$on" )
+
+    wiz_menu_run
+
+    WIZ_FLATPAK_ON="${WIZ_MENU_ON[$WIZ_MENU_IDX]}"
+}
+
+# Step: summary and confirmation. On confirmation, applies the choices and
+# runs the installation.
+wiz_step_summary() {
+    local key
+    local darkened="" mode_txt method_txt extra_txt
+
+    while :; do
+        wiz_term_size
+
+        if [[ "$WIZ_MODE" == "user" ]]; then mode_txt="per-user"; else mode_txt="system-wide"; fi
+        method_txt="$WIZ_ENV_METHOD_CHOICE"
+        if (( WIZ_FLATPAK_ON )); then extra_txt="flatpak"; else extra_txt="none"; fi
+
+        local dl="${WIZ_DARKEN[*]}"
+        dl="${dl// /,}"
+        if [[ "$dl" != "$(wiz_darken_join "${WIZ_DARKEN_DEFAULT[@]}")" ]]; then
+            darkened=" (modified from the defaults)"
+        fi
+
+        WIZ_LINES=(
+            ""
+            "  ${C_BOLD}Summary${C_RESET}"
+            ""
+            "    Installation mode      : ${mode_txt}"
+            "    Environment method     : ${method_txt}"
+            "    Stem darkening         : ${dl}${darkened}"
+            "    Modules selected       : ${WIZ_MOD_COUNT_ON} of $(( WIZ_MOD_COUNT_ON + WIZ_MOD_COUNT_OFF )) (${WIZ_MOD_COUNT_OFF} to be blacklisted)"
+            "    Extra modules          : ${extra_txt}"
+            ""
+            "  Proceed with the installation? [Y/n]"
+        )
+        wiz_draw
+
+        wiz_read_key
+        case "$WIZ_KEY" in
+            enter|char:y|char:Y)
+                wiz_finalize_and_install
+                break
+                ;;
+            quit|esc|char:q|char:Q|char:n|char:N)
+                wiz_abort
+                ;;
+        esac
+    done
+}
+
+# Join the array with commas (helper for the summary comparison).
+wiz_darken_join() {
+    local out="" v
+    for v in "$@"; do
+        if [[ -z "$out" ]]; then out="$v"; else out="$out,$v"; fi
+    done
+    printf '%s' "$out"
+}
+
+# Apply the wizard choices and run the installation.
+wiz_finalize_and_install() {
+    # Installation mode.
+    if [[ "$WIZ_MODE" == "user" ]]; then
+        G_IS_PER_USER=1
+        apply_user_mode_paths
+    else
+        G_IS_PER_USER=""
+        DEST_ENVIRONMENT="$DEST_CONF/environment"
+        DEST_ENVIRONMENT_SYSTEMD_DIR="$DEST_CONF/environment.d"
+        DEST_FONTCONFIG_DIR="$DEST_CONF/fonts/conf.d"
+        DEST_SHARED_DIR="$DEST_USR/share/$NAME"
+        DEST_LIB_DIR="$DEST_USR/lib/$NAME"
+    fi
+
+    # Environment method. "auto" leaves the choice to the installer.
+    if [[ "$WIZ_ENV_METHOD_CHOICE" == "auto" ]]; then
+        G_ENV_METHOD=""
+    else
+        G_ENV_METHOD="$WIZ_ENV_METHOD_CHOICE"
+    fi
+
+    # Extra modules.
+    G_MODULES_EXTRA=()
+    if (( WIZ_FLATPAK_ON )); then
+        G_MODULES_EXTRA+=( "flatpak" )
+    fi
+
+    # Stem darkening parameters.
+    wiz_write_darkening_params
+
+    wiz_tui_restore
+    printf "\n"
+    cmd_install
+}
+
+# Rewrite the darkening-parameters value in the FreeType properties module
+# file, if the user changed it.
+wiz_write_darkening_params() {
+    local f="$ENVIRONMENT_DIR/lucidglyph-freetype-properties.conf"
+    local new cur
+
+    new="$(wiz_darken_join "${WIZ_DARKEN[@]}")"
+
+    if [[ ! -f "$f" ]]; then
+        printf "${C_YELLOW}Warning:${C_RESET} %s not found; the stem darkening parameters were not saved.\n" "$f"
+        return 0
+    fi
+
+    cur="$(sed -nE 's/.*darkening-parameters=([0-9][0-9,]*).*/\1/p' "$f" | head -n1)"
+    if [[ "$cur" == "$new" ]]; then
+        return 0
+    fi
+
+    if [[ ! -w "$f" ]]; then
+        printf "${C_YELLOW}Warning:${C_RESET} %s is not writable; the stem darkening parameters were not saved.\n" "$f"
+        return 0
+    fi
+
+    if sed -i -E "s/(darkening-parameters=)[0-9][0-9,]*/\1${new}/" "$f"; then
+        printf "${C_GREEN}Saved${C_RESET} the stem darkening parameters to %s\n" "$f"
+    else
+        printf "${C_YELLOW}Warning:${C_RESET} Failed to update %s.\n" "$f"
+    fi
+}
+
+# The configure command entry point.
+cmd_configure() {
+    wiz_tui_setup
+
+    wiz_darkening_parse_defaults
+    load_metadata
+    mod_blacklist_init
+    env_method_init
+
+    if [[ -n "$G_IS_PER_USER" ]]; then
+        WIZ_MODE="user"
+    else
+        WIZ_MODE="system"
+    fi
+
+    wiz_screen_welcome
+    wiz_step_mode
+    wiz_step_darkening
+    wiz_step_modules
+    wiz_step_env_method
+    wiz_step_extra
+    wiz_step_summary
 }
 
 
@@ -1077,17 +1950,7 @@ if [[ -n "$G_ENV_METHOD" ]]; then
 fi
 
 if [[ -n "$G_IS_PER_USER" ]]; then
-    shell_config="$(get_shell_conf)"
-    if [[ -z "$shell_config" ]]; then
-        printf "${C_RED}Error:${C_RESET} Per-user mode is supported only under bash, zsh and other sh (POSIX) shells.\n"
-        exit 1
-    fi
-
-    DEST_ENVIRONMENT="$shell_config"
-    DEST_ENVIRONMENT_SYSTEMD_DIR="$DEST_ENVIRONMENT_SYSTEMD_DIR_USR"
-    DEST_FONTCONFIG_DIR="$DEST_FONTCONFIG_DIR_USR"
-    DEST_SHARED_DIR="$DEST_SHARED_DIR_USR"
-    DEST_LIB_DIR="$DEST_SHARED_DIR_USR" # I hate this. But it works. For now.
+    apply_user_mode_paths
 fi
 
 
@@ -1097,6 +1960,9 @@ case "$1" in
     # TODO: Remove in 1.0.0
     i|install)
         cmd_install
+        ;;
+    configure)
+        cmd_configure
         ;;
     # "r" is deprecated
     # TODO: Remove in 1.0.0
