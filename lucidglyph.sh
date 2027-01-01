@@ -764,12 +764,12 @@ Note: Entries marked with "Stored" are preserved between project updates
 unless overwritten by the OPTIONS.
 
 COMMANDS:
-  install  Install, reinstall, or upgrade the project
+  install    Install, reinstall, or upgrade the project
   configure  Interactive wizard to set up the installation options. Accepts
-           the OPTIONS below, which serve as the wizard's initial values.
-  remove   Remove the installed project
-  info     Detect and display existing installation information
-  help     Show this help message
+             the OPTIONS below, which serve as the wizard's initial values.
+  remove     Remove the installed project
+  info       Detect and display existing installation information
+  help       Show this help message
 
 OPTIONS:
   -s, --system (default)   Operate in system-wide mode.
