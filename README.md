@@ -124,9 +124,8 @@ parts of the project.
 
 Pass comma-separated module names or glob patterns to the `--blacklist` (`-b`)
 option when calling the `install` command. The blacklist is automatically
-preserved between updates; the `--env-method` option is also stored (see
-[Environment Method](#environment-method)). Provide patterns as literal strings
-(single quotes) to prevent shell expansion of wildcard characters.
+preserved between updates. Provide patterns as literal strings (single quotes)
+to prevent shell expansion of wildcard characters.
 
 You can find the module names in the `src/modules/` directory.
 
@@ -158,8 +157,8 @@ running the `install` command:
 sudo ./lucidglyph.sh install --env-method classic
 ```
 
-Like the blacklist, the chosen method is preserved between project updates:
-subsequent installations reuse it unless `--env-method` is provided again.
+The chosen method is preserved between project updates: subsequent
+installations reuse it unless `--env-method` is provided again.
 
 ### Extra Modules
 Extra modules are optional add-ons that integrate the project with external
