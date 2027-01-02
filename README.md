@@ -40,6 +40,12 @@ elevated permissions:
 sudo ./lucidglyph.sh install
 ```
 
+Alternatively, run the interactive configuration wizard:
+
+```sh
+sudo ./lucidglyph.sh install --interactive
+```
+
 > See [User mode](#user-mode) for per-user installation.
 
 Then reboot to apply the changes.
@@ -56,26 +62,6 @@ Then reboot to apply the changes.
 ### Upgrade
 Follow the [Install](#install) steps; the script will ask for confirmation
 before upgrading.
-
-### Configure
-Run the interactive configuration wizard:
-
-```sh
-sudo ./lucidglyph.sh install --interactive
-```
-
-The wizard asks about the installation options step by step: the installation
-mode (system-wide or per-user), the FreeType stem darkening parameters (with
-a visual graph; adjust the control points with the arrow keys), which modules
-to install, the environment variables install method and the extra modules.
-Upon confirming the summary, the installation runs right away.
-
-The stem darkening editor has a safe mode (on by default; toggle it with the
-`s` key) that keeps the curve's Y values non-increasing: the Y value of each
-control point is never allowed to exceed the Y value of the preceding one.
-
-The other [OPTIONS](#usage) can be passed alongside the `--interactive` (`-i`)
-flag; they serve as the wizard's initial values.
 
 ### Nix
 Use the NixOS module on NixOS, or the Home Manager module on other
@@ -196,7 +182,7 @@ The chosen parameters are preserved between project updates: subsequent
 installations reuse them unless `--darkening` is provided again.
 
 Alternatively, adjust the curve interactively with the `install
---interactive` wizard (see [Configure](#configure)).
+--interactive` wizard (see [Install](#install)).
 
 ### Extra Modules
 Extra modules are optional add-ons that integrate the project with external

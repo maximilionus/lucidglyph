@@ -6,7 +6,7 @@
   adjustable with the arrow keys), the module selection, the environment
   variables install method and the extra modules. Upon confirming the summary,
   the installation runs. The other `install` command OPTIONS can be passed
-  alongside the flag as initial values. See the "Configure" section in README.
+  alongside the flag as initial values. See the "Install" section in README.
 
 - New option `--darkening` to set the FreeType stem darkening parameters
   manually, without the interactive wizard. Takes eight comma-separated values:
@@ -17,10 +17,6 @@
 - The stem darkening parameters are now stored in the installation metadata:
   the `info` command displays them, and the custom values are preserved
   between project updates unless overwritten by `--darkening`.
-
-- The stem darkening editor in the interactive setup has a safe mode (on by
-  default; toggle it with the `s` key): the Y value of each control point can
-  never exceed the Y value of the preceding one.
 
 - New option `--env-method` to pick the environment variables install method
   explicitly. Defaults to the automatic choice. See the "Environment Method"
