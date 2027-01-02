@@ -104,6 +104,7 @@ MARKER_END="### END OF $(echo "${NAME^^}") $VERSION CONTENT ###"
 
 # Global variables
 declare G_IS_PER_USER=""
+declare G_INTERACTIVE=""                 # Launch the interactive configuration wizard. Populated through `--interactive` option.
 declare G_ENV_METHOD=""                 # Environment variables install method. Populated through `--env-method` option.
 declare -a G_MODULES_BLACKLIST=()       # Hardcoded system module blacklist
 declare -a G_MODULES_BLACKLIST_USER=()  # User blacklist. Populated through `--blacklist` option.
@@ -765,8 +766,6 @@ unless overwritten by the OPTIONS.
 
 COMMANDS:
   install    Install, reinstall, or upgrade the project
-  configure  Interactive wizard to set up the installation options. Accepts
-             the OPTIONS below, which serve as the wizard's initial values.
   remove     Remove the installed project
   info       Detect and display existing installation information
   help       Show this help message
@@ -777,6 +776,11 @@ OPTIONS:
 
   -u, --user               Operate in per-user mode (experimental feature).
                            Commands: install, remove.
+
+  -i, --interactive        Launch the interactive configuration wizard that
+                           asks about the installation options step by step.
+                           The other OPTIONS serve as its initial values.
+                           Commands: install.
 
   -b, --blacklist '<patterns>'
                            Comma-separated module names or patterns to
@@ -927,10 +931,11 @@ cmd_info () {
 # ------------------------------------------------------------------------------
 # Interactive configuration wizard (pure bash TUI)
 #
-# Launched via the "configure" command. Asks about the installation options
-# step by step: installation mode, FreeType stem darkening parameters (with a
-# visual graph), module selection, environment variables install method and
-# extra modules. Upon confirmation, runs the installation.
+# Launched via the `--interactive` (`-i`) option of the `install` command.
+# Asks about the installation options step by step: installation mode, FreeType
+# stem darkening parameters (with a visual graph), module selection, environment
+# variables install method and extra modules. Upon confirmation, runs the
+# installation.
 # ------------------------------------------------------------------------------
 
 WIZ_KEY=""
@@ -1741,7 +1746,8 @@ wiz_write_darkening_params() {
     fi
 }
 
-# The configure command entry point.
+# The interactive configuration wizard entry point. Launched by the `install`
+# command with the `--interactive` (`-i`) option.
 cmd_configure() {
     wiz_tui_setup
 
@@ -1894,6 +1900,10 @@ while [[ $# -gt 0 ]]; do
             printf "Operating in per-user mode (experimental).\n"
             shift
             ;;
+        -i|--interactive)
+            G_INTERACTIVE=1
+            shift
+            ;;
         -b|--blacklist)
             if [[ -n "$2" ]]; then
                 IFS=',' read -ra blacklist_arg <<< "$2"
@@ -1963,10 +1973,11 @@ case "$1" in
     # "i" is deprecated
     # TODO: Remove in 1.0.0
     i|install)
-        cmd_install
-        ;;
-    configure)
-        cmd_configure
+        if [[ -n "$G_INTERACTIVE" ]]; then
+            cmd_configure
+        else
+            cmd_install
+        fi
         ;;
     # "r" is deprecated
     # TODO: Remove in 1.0.0

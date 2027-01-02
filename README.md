@@ -61,7 +61,7 @@ before upgrading.
 Run the interactive configuration wizard:
 
 ```sh
-./lucidglyph.sh configure
+sudo ./lucidglyph.sh install --interactive
 ```
 
 The wizard asks about the installation options step by step: the installation
@@ -70,8 +70,8 @@ a visual graph; adjust the control points with the arrow keys), which modules
 to install, the environment variables install method and the extra modules.
 Upon confirming the summary, the installation runs right away.
 
-The wizard accepts the same [OPTIONS](#usage) as the `install` command; they
-serve as the wizard's initial values.
+The other [OPTIONS](#usage) can be passed alongside the `--interactive` (`-i`)
+flag; they serve as the wizard's initial values.
 
 ### Nix
 Use the NixOS module on NixOS, or the Home Manager module on other

@@ -1,12 +1,12 @@
 ## Release 0.18.0 - Development
-- New command `configure`: an interactive configuration wizard (pure bash TUI,
-  no external dependencies) that asks about the installation options step by
-  step: the installation mode, the FreeType stem darkening parameters (with a
-  visual graph, adjustable with the arrow keys), the module selection, the
-  environment variables install method and the extra modules. Upon confirming
-  the summary, the installation runs. The `install` command OPTIONS can be
-  passed to `configure` as initial values. See the "Configure" section in
-  README.
+- New option `-i`, `--interactive` for the `install` command: launches an
+  interactive configuration wizard (pure bash TUI, no external dependencies)
+  that asks about the installation options step by step: the installation
+  mode, the FreeType stem darkening parameters (with a visual graph,
+  adjustable with the arrow keys), the module selection, the environment
+  variables install method and the extra modules. Upon confirming the summary,
+  the installation runs. The other `install` command OPTIONS can be passed
+  alongside the flag as initial values. See the "Configure" section in README.
 
 - New option `--env-method` to pick the environment variables install method
   explicitly. Defaults to the automatic choice. See the "Environment Method"
