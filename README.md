@@ -188,6 +188,9 @@ sudo ./lucidglyph.sh install --darkening '500,400,1000,400,2500,400,4000,0'
 
 The X values must be non-decreasing; the Y values must not exceed 500.
 
+The chosen parameters are preserved between project updates: subsequent
+installations reuse them unless `--darkening` is provided again.
+
 Alternatively, adjust the curve interactively with the `install
 --interactive` wizard (see [Configure](#configure)).
 

@@ -14,6 +14,10 @@
   values must not exceed 500. When passed alongside `-i`, the values serve as
   the wizard's initial ones. See the "Stem Darkening" section in README.
 
+- The stem darkening parameters are now stored in the installation metadata:
+  the `info` command displays them, and the custom values are preserved
+  between project updates unless overwritten by `--darkening`.
+
 - New option `--env-method` to pick the environment variables install method
   explicitly. Defaults to the automatic choice. See the "Environment Method"
   section in README.

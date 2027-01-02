@@ -53,6 +53,7 @@ M_INFO_FILE="info" # TODO: Remove in 1.0.0
 M_VERSION_FILE="version"
 M_MODULES_BLACKLIST_FILE="modules_blacklist"
 M_ENV_METHOD_FILE="env_method"
+M_DARKENING_FILE="darkening_params"
 M_DEST_UNINSTALL_FILE="uninstaller.sh"
 
 # Environment group
@@ -120,6 +121,7 @@ declare G_WIZ_BLACKLIST_FINAL=""
 declare G_M_VERSION
 declare -a G_M_MODULES_BLACKLIST
 declare G_M_ENV_METHOD
+declare G_M_DARKENING
 
 
 # Check if version $1 > $2
@@ -182,6 +184,12 @@ mod_blacklist_init() {
 env_method_init() {
     if [[ -z "$G_ENV_METHOD" ]] && [[ -n "$G_M_ENV_METHOD" ]]; then
         G_ENV_METHOD="$G_M_ENV_METHOD"
+    fi
+}
+
+darkening_init() {
+    if [[ -z "$G_DARKENING" ]] && [[ -n "$G_M_DARKENING" ]]; then
+        G_DARKENING="$G_M_DARKENING"
     fi
 }
 
@@ -356,6 +364,10 @@ load_metadata () {
     if [[ -f "$DEST_SHARED_DIR/$M_ENV_METHOD_FILE" ]]; then
         G_M_ENV_METHOD="$(cat "$DEST_SHARED_DIR/$M_ENV_METHOD_FILE")"
     fi
+
+    if [[ -f "$DEST_SHARED_DIR/$M_DARKENING_FILE" ]]; then
+        G_M_DARKENING="$(cat "$DEST_SHARED_DIR/$M_DARKENING_FILE")"
+    fi
 }
 
 # Append the redirected content to metadata files.
@@ -370,6 +382,7 @@ append_metadata () {
         version) path="$DEST_SHARED_DIR/$M_VERSION_FILE" ;;
         modules_blacklist) path="$DEST_SHARED_DIR/$M_MODULES_BLACKLIST_FILE" ;;
         env_method) path="$DEST_SHARED_DIR/$M_ENV_METHOD_FILE" ;;
+        darkening_params) path="$DEST_SHARED_DIR/$M_DARKENING_FILE" ;;
         uninstall) path="$DEST_LIB_DIR/$M_DEST_UNINSTALL_FILE" ;;
         *) printf "${C_YELLOW}Warning: append_metadata wrong argument.${C_RESET}" ;;
     esac
@@ -389,6 +402,7 @@ install_metadata () {
     touch "$DEST_SHARED_DIR/$M_VERSION_FILE"
     touch "$DEST_SHARED_DIR/$M_MODULES_BLACKLIST_FILE"
     touch "$DEST_SHARED_DIR/$M_ENV_METHOD_FILE"
+    touch "$DEST_SHARED_DIR/$M_DARKENING_FILE"
 
     mkdir -p "$DEST_LIB_DIR"
     touch "$DEST_LIB_DIR/$M_DEST_UNINSTALL_FILE"
@@ -397,6 +411,10 @@ install_metadata () {
 
     append_metadata version <<< "$VERSION"
     printf '%s\n' "${G_MODULES_BLACKLIST_USER[@]}" | append_metadata modules_blacklist
+
+    if [[ -n "$G_DARKENING" ]]; then
+        append_metadata darkening_params <<< "$G_DARKENING"
+    fi
 
     append_metadata uninstall <<EOF
 #!/usr/bin/env bash
@@ -813,6 +831,7 @@ OPTIONS:
                            values must be non-decreasing; the Y values must
                            not exceed 500.
                            Commands: install.
+                           Stored.
 
 ENVIRONMENT VARIABLES:
   DISABLE_METADATA  Disable storing installation metadata used by subsequent
@@ -873,6 +892,7 @@ cmd_install () {
     load_metadata
     mod_blacklist_init
     env_method_init
+    darkening_init
     mod_blacklist_checkup
 
     local needs_reinstall
@@ -964,6 +984,12 @@ cmd_info () {
         for module in "${G_M_MODULES_BLACKLIST[@]:1}"; do
             printf "${C_BLUE}%23s%s${C_RESET}\n" '' "$module"
         done
+    else
+        printf "${C_BLUE}None${C_RESET}\n"
+    fi
+    printf "Stem Darkening       : "
+    if [[ -n "$G_M_DARKENING" ]]; then
+        printf "${C_BLUE}%s${C_RESET}\n" "$G_M_DARKENING"
     else
         printf "${C_BLUE}None${C_RESET}\n"
     fi
@@ -1770,10 +1796,12 @@ wiz_finalize_and_install() {
 cmd_configure() {
     wiz_tui_setup
 
-    wiz_darkening_parse_defaults
     load_metadata
     mod_blacklist_init
     env_method_init
+    darkening_init
+
+    wiz_darkening_parse_defaults
 
     if [[ -n "$G_IS_PER_USER" ]]; then
         WIZ_MODE="user"
