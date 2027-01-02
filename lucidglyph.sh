@@ -1362,8 +1362,8 @@ tui_darkening_parse_defaults() {
 tui_darken_adjust_x() {
     local dir="$1"
     local i="$TUI_DARKEN_IDX"
-    local step=50
-    if (( TUI_DARKEN_COARSE )); then step=500; fi
+    local step=5
+    if (( TUI_DARKEN_COARSE )); then step=25; fi
 
     local cur="${TUI_DARKEN[2*i]}"
     local lo=0 hi=65535
@@ -1383,8 +1383,8 @@ tui_darken_adjust_x() {
 tui_darken_adjust_y() {
     local dir="$1"
     local i="$TUI_DARKEN_IDX"
-    local step=10
-    if (( TUI_DARKEN_COARSE )); then step=50; fi
+    local step=5
+    if (( TUI_DARKEN_COARSE )); then step=25; fi
 
     local cur="${TUI_DARKEN[2*i+1]}"
     local nv=$(( cur + dir * step ))
@@ -1489,14 +1489,14 @@ tui_step_darkening() {
 
         if (( TUI_DARKEN_COARSE )); then mode_txt="COARSE"; else mode_txt="fine"; fi
         if (( TUI_DARKEN_SAFE )); then safe_txt="on"; else safe_txt="off"; fi
-        step="$(( TUI_DARKEN_COARSE ? 500 : 50 ))/$(( TUI_DARKEN_COARSE ? 50 : 10 ))"
+        step="$(( TUI_DARKEN_COARSE ? 25 : 5 ))"
 
         local sep
         sep="$(printf '%*s' "$(( TUI_COLS - 2 ))" '')"
         sep="${sep// /-}"
 
         lines=()
-        lines+=( " ${C_BOLD}Stem darkening parameters${C_RESET}  [${mode_txt} steps: X +/-${step%%/*}, Y +/-${step##*/}]" )
+        lines+=( " ${C_BOLD}Stem darkening parameters${C_RESET}  [${mode_txt} steps: +/-${step}]" )
         lines+=( " ${C_GRAY}${sep}${C_RESET}" )
 
         for (( r = 0; r < gh; r++ )); do
@@ -1534,9 +1534,9 @@ tui_step_darkening() {
             fi
             vals+="  ${seg}"
         done
-        lines+=( "" )
+        lines+=( " ${C_GRAY}X: stem width, Y: darkening amount; units: 1/1000 px (500 = half a pixel)${C_RESET}" )
         lines+=( "${vals}" )
-        lines+=( " ${C_GRAY}Left/Right: X (+/-50/500)  Up/Down: Y (+/-10/50)  Tab or 1-4: select point${C_RESET}" )
+        lines+=( " ${C_GRAY}Left/Right: X (+/-5/25)  Up/Down: Y (+/-5/25)  Tab or 1-4: select point${C_RESET}" )
         lines+=( " ${C_GRAY}m: fine/coarse steps  s: safe mode ${safe_txt}  r: reset  Enter: continue  q: quit${C_RESET}" )
 
         TUI_LINES=( "${lines[@]}" )
