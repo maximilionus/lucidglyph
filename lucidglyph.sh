@@ -91,8 +91,8 @@ C_WHITE="\e[0;37m"
 C_GRAY="\e[0;90m"
 
 # Convert the color variables to real escape sequences so they can be used both
-# as printf format strings (as above) and as plain strings (by the TUI wizard,
-# which draws frames with printf '%s').
+# as printf format strings (as above) and as plain strings (by the interactive
+# setup, which draws frames with printf '%s').
 for _c in C_RESET C_BOLD C_RED C_GREEN C_YELLOW C_BLUE C_WHITE C_GRAY; do
     printf -v "$_c" '%b' "${!_c}"
 done
@@ -105,14 +105,14 @@ MARKER_END="### END OF $(echo "${NAME^^}") $VERSION CONTENT ###"
 
 # Global variables
 declare G_IS_PER_USER=""
-declare G_INTERACTIVE=""                # Launch the interactive configuration wizard. Populated through `--interactive` option.
+declare G_INTERACTIVE=""                # Launch the interactive setup. Populated through `--interactive` option.
 declare G_ENV_METHOD=""                 # Environment variables install method. Populated through `--env-method` option.
 declare G_DARKENING=""                  # FreeType stem darkening parameters. Populated through `--darkening` option.
 declare -a G_MODULES_BLACKLIST=()       # Hardcoded system module blacklist
 declare -a G_MODULES_BLACKLIST_USER=()  # User blacklist. Populated through `--blacklist` option.
 declare -a G_MODULES_EXTRA=()           # Extra modules to install. Populated through `--extra` option.
 
-# Set by the configure wizard once the module selection has been finalized
+# Set by the interactive setup once the module selection has been finalized
 # through the TUI, so that mod_blacklist_init() does not reseed it from the
 # installed metadata.
 declare G_WIZ_BLACKLIST_FINAL=""
@@ -170,7 +170,7 @@ EOF
 }
 
 mod_blacklist_init() {
-    # The configuration wizard finalizes the blacklist itself; do not reseed
+    # The interactive setup finalizes the blacklist itself; do not reseed
     # it from the metadata in that case.
     [[ -n "$G_WIZ_BLACKLIST_FINAL" ]] && return 0
 
@@ -796,9 +796,9 @@ OPTIONS:
   -u, --user               Operate in per-user mode (experimental feature).
                            Commands: install, remove.
 
-  -i, --interactive        Launch the interactive configuration wizard that
-                           asks about the installation options step by step.
-                           The other OPTIONS serve as its initial values.
+  -i, --interactive        Launch the interactive setup that asks about
+                           the installation options step by step. The other
+                           OPTIONS serve as its initial values.
                            Commands: install.
 
   -b, --blacklist '<patterns>'
@@ -997,7 +997,7 @@ cmd_info () {
 
 
 # ------------------------------------------------------------------------------
-# Interactive configuration wizard (pure bash TUI)
+# Interactive setup (pure bash TUI)
 #
 # Launched via the `--interactive` (`-i`) option of the `install` command.
 # Asks about the installation options step by step: installation mode, FreeType
@@ -1036,7 +1036,7 @@ WIZ_MOD_COUNT_OFF=0          # Modules deselected (blacklisted) in the module st
 # Put the terminal into the raw-ish mode required by the TUI.
 wiz_tui_setup() {
     if [[ ! -t 0 || ! -t 1 ]]; then
-        printf "${C_RED}Error:${C_RESET} The configure wizard requires an interactive terminal.\n" >&2
+        printf "${C_RED}Error:${C_RESET} The interactive setup requires an interactive terminal.\n" >&2
         exit 1
     fi
 
@@ -1129,7 +1129,7 @@ wiz_clip() {
     fi
 }
 
-# Leave the wizard without making any changes.
+# Leave the interactive setup without making any changes.
 wiz_abort() {
     wiz_tui_restore
     printf "\n${C_YELLOW}Configuration aborted. No changes were made.${C_RESET}\n"
@@ -1273,7 +1273,7 @@ wiz_screen_welcome() {
             ""
             "  ${C_BOLD}${NAME}, version ${VERSION}${C_RESET}"
             ""
-            "  This wizard will ask about the installation options:"
+            "  This interactive setup will ask about the installation options:"
             ""
             "    - installation mode (system-wide or per-user)"
             "    - FreeType stem darkening parameters (with a visual graph)"
@@ -1606,7 +1606,7 @@ wiz_step_modules() {
 
     wiz_menu_run
 
-    # The wizard selection is authoritative: rebuild the blacklist from the
+    # The interactive setup selection is authoritative: rebuild the blacklist from the
     # checkbox state. Deselected modules are blacklisted by their exact
     # relative paths.
     G_MODULES_BLACKLIST_USER=()
@@ -1755,7 +1755,7 @@ wiz_darken_join() {
     printf '%s' "$out"
 }
 
-# Apply the wizard choices and run the installation.
+# Apply the interactive setup choices and run the installation.
 wiz_finalize_and_install() {
     # Installation mode.
     if [[ "$WIZ_MODE" == "user" ]]; then
@@ -1791,7 +1791,7 @@ wiz_finalize_and_install() {
     cmd_install
 }
 
-# The interactive configuration wizard entry point. Launched by the `install`
+# The interactive setup entry point. Launched by the `install`
 # command with the `--interactive` (`-i`) option.
 cmd_configure() {
     wiz_tui_setup
