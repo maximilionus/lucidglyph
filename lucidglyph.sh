@@ -1011,6 +1011,8 @@ TUI_ROWS=24
 TUI_COLS=80
 TUI_STTY_SAVED=""
 TUI_REV=$'\e[7m'
+TUI_POLL_INTERVAL=0.25    # Key-read poll timeout in seconds; see tui_read_key.
+TUI_LAST_FRAME=""          # The frame most recently emitted by tui_draw.
 
 # Stem darkening editor state: x1,y1,x2,y2,x3,y3,x4,y4
 TUI_DARKEN=(500 400 1000 400 2500 400 4000 0)
@@ -1079,10 +1081,22 @@ tui_term_size() {
 }
 
 # Read a single key press into TUI_KEY.
-# Sets one of: up down left right enter tab space quit esc char:<c>
+# Sets one of: up down left right enter tab space quit esc char:<c> idle
+#
+# The read polls with a timeout instead of blocking forever. A trapped
+# SIGWINCH cannot interrupt a blocking read in bash (the handler only
+# runs once the read returns on its own), so this poll timeout is what
+# lets the TUI notice terminal resizes while no key is pressed: on
+# timeout TUI_KEY is set to "idle", which every key loop simply ignores;
+# the loop then re-reads the terminal size and redraws.
 tui_read_key() {
-    local k seq
-    if ! IFS= read -rsN1 k; then
+    local k seq rc=0
+    IFS= read -rsN1 -t "$TUI_POLL_INTERVAL" k || rc=$?
+    if (( rc > 128 )); then
+        TUI_KEY="idle"
+        return 0
+    fi
+    if (( rc != 0 )); then
         TUI_KEY="quit"
         return 0
     fi
@@ -1109,10 +1123,22 @@ tui_read_key() {
     esac
 }
 
-# Draw the global TUI_LINES array as a full frame.
+# Draw the global TUI_LINES array as a full frame. Frames identical to
+# the previously drawn one are not emitted again: the idle poll wake-ups
+# in tui_read_key would otherwise keep rewriting the screen several
+# times per second while nothing changes.
 tui_draw() {
+    local frame="" line
+    for line in "${TUI_LINES[@]}"; do
+        frame+="$line"$'\n'
+    done
+    if [[ "$frame" == "$TUI_LAST_FRAME" ]]; then
+        return 0
+    fi
+    TUI_LAST_FRAME="$frame"
+
     local out=$'\e[H'
-    local first=1 line
+    local first=1
     for line in "${TUI_LINES[@]}"; do
         if (( first )); then first=0; else out+=$'\n'; fi
         out+=$'\e[2K'"$line"
@@ -1410,35 +1436,10 @@ tui_darken_enforce_safe() {
     done
 }
 
-# Print the darkening amount interpolated for the stem width $1, following the
-# piecewise linear curve defined by the four control points.
-tui_interp_y() {
-    local x="$1"
-    local -a X=("${TUI_DARKEN[0]}" "${TUI_DARKEN[2]}" "${TUI_DARKEN[4]}" "${TUI_DARKEN[6]}")
-    local -a Y=("${TUI_DARKEN[1]}" "${TUI_DARKEN[3]}" "${TUI_DARKEN[5]}" "${TUI_DARKEN[7]}")
-    local i dx y
-
-    if (( x <= X[0] )); then printf '%s' "${Y[0]}"; return; fi
-    if (( x >= X[3] )); then printf '%s' "${Y[3]}"; return; fi
-
-    for (( i = 0; i < 3; i++ )); do
-        if (( x <= X[i+1] )); then
-            dx=$(( X[i+1] - X[i] ))
-            if (( dx == 0 )); then
-                y="${Y[i+1]}"
-            else
-                y=$(( Y[i] + (Y[i+1] - Y[i]) * (x - X[i]) / dx ))
-            fi
-            printf '%s' "$y"
-            return
-        fi
-    done
-}
-
 # Step: FreeType stem darkening parameters editor with a visual graph.
 tui_step_darkening() {
     local i r c xval y row ch step mode_txt safe_txt
-    local gw gh xmax
+    local gw gh xmax x0 x1 x2 x3 y0 y1 y2 y3 dx
     local -a grid
     local -a lines
 
@@ -1463,13 +1464,31 @@ tui_step_darkening() {
 
         # Build the character grid.
         for (( r = 0; r < gh; r++ )); do
-            grid[r]="$(printf "%${gw}s" '')"
+            printf -v "grid[$r]" "%${gw}s" ''
         done
 
-        # The interpolated curve.
+        # The interpolated curve. The piecewise linear interpolation of the
+        # four control points is inlined here: calling a helper function per
+        # column would fork a subshell per column, which makes holding a
+        # key down painfully slow.
+        x0="${TUI_DARKEN[0]}"; x1="${TUI_DARKEN[2]}"; x2="${TUI_DARKEN[4]}"; x3="${TUI_DARKEN[6]}"
+        y0="${TUI_DARKEN[1]}"; y1="${TUI_DARKEN[3]}"; y2="${TUI_DARKEN[5]}"; y3="${TUI_DARKEN[7]}"
         for (( c = 0; c < gw; c++ )); do
             xval=$(( c * xmax / (gw - 1) ))
-            y="$(tui_interp_y "$xval")"
+            if (( xval <= x0 )); then
+                y="$y0"
+            elif (( xval >= x3 )); then
+                y="$y3"
+            elif (( xval <= x1 )); then
+                dx=$(( x1 - x0 ))
+                if (( dx == 0 )); then y="$y1"; else y=$(( y0 + (y1 - y0) * (xval - x0) / dx )); fi
+            elif (( xval <= x2 )); then
+                dx=$(( x2 - x1 ))
+                if (( dx == 0 )); then y="$y2"; else y=$(( y1 + (y2 - y1) * (xval - x1) / dx )); fi
+            else
+                dx=$(( x3 - x2 ))
+                if (( dx == 0 )); then y="$y3"; else y=$(( y2 + (y3 - y2) * (xval - x2) / dx )); fi
+            fi
             row=$(( gh - 1 - y * (gh - 1) / 500 ))
             if (( row >= 0 && row < gh )); then
                 grid[row]="${grid[row]:0:c}*${grid[row]:c+1}"
@@ -1492,7 +1511,7 @@ tui_step_darkening() {
         step="$(( TUI_DARKEN_COARSE ? 25 : 5 ))"
 
         local sep
-        sep="$(printf '%*s' "$(( TUI_COLS - 2 ))" '')"
+        printf -v sep '%*s' "$(( TUI_COLS - 2 ))" ''
         sep="${sep// /-}"
 
         lines=()
@@ -1502,7 +1521,7 @@ tui_step_darkening() {
         for (( r = 0; r < gh; r++ )); do
             local ylab="   "
             if (( r == 0 || r == gh - 1 || r == (gh + 1) / 2 )); then
-                ylab="$(printf '%3s' "$(( (gh - 1 - r) * 500 / (gh - 1) ))")"
+                printf -v ylab '%3s' "$(( (gh - 1 - r) * 500 / (gh - 1) ))"
             fi
 
             # Darken the interpolated curve so that the control points
@@ -1513,7 +1532,7 @@ tui_step_darkening() {
 
         # X axis labels.
         local xlab
-        xlab="$(printf "%${gw}s" '')"
+        printf -v xlab "%${gw}s" ''
         xlab="0${xlab:1}"
         local es hs ht
         ht="$(( xmax / 2 ))"
