@@ -104,8 +104,9 @@ MARKER_END="### END OF $(echo "${NAME^^}") $VERSION CONTENT ###"
 
 # Global variables
 declare G_IS_PER_USER=""
-declare G_INTERACTIVE=""                 # Launch the interactive configuration wizard. Populated through `--interactive` option.
+declare G_INTERACTIVE=""                # Launch the interactive configuration wizard. Populated through `--interactive` option.
 declare G_ENV_METHOD=""                 # Environment variables install method. Populated through `--env-method` option.
+declare G_DARKENING=""                  # FreeType stem darkening parameters. Populated through `--darkening` option.
 declare -a G_MODULES_BLACKLIST=()       # Hardcoded system module blacklist
 declare -a G_MODULES_BLACKLIST_USER=()  # User blacklist. Populated through `--blacklist` option.
 declare -a G_MODULES_EXTRA=()           # Extra modules to install. Populated through `--extra` option.
@@ -806,6 +807,13 @@ OPTIONS:
                            flatpak.
                            Commands: install.
 
+      --darkening '<values>'
+                           FreeType stem darkening parameters as eight comma-
+                           separated values: x1,y1,x2,y2,x3,y3,x4,y4. The X
+                           values must be non-decreasing; the Y values must
+                           not exceed 500.
+                           Commands: install.
+
 ENVIRONMENT VARIABLES:
   DISABLE_METADATA  Disable storing installation metadata used by subsequent
                     operations such as upgrades and uninstalls.
@@ -829,6 +837,35 @@ ENVIRONMENT VARIABLES:
   DEST_USR_USR      Override the per-user shared data directory.
                     Default: ~/.local/share
 EOF
+}
+
+# Rewrite the darkening-parameters value in the FreeType properties module
+# file. Does nothing if the file already contains the given value.
+write_darkening_params() {
+    local f="$ENVIRONMENT_DIR/lucidglyph-freetype-properties.conf"
+    local new="$1"
+    local cur
+
+    if [[ ! -f "$f" ]]; then
+        printf "${C_YELLOW}Warning:${C_RESET} %s not found; the stem darkening parameters were not saved.\n" "$f"
+        return 0
+    fi
+
+    cur="$(sed -nE 's/.*darkening-parameters=([0-9][0-9,]*).*/\1/p' "$f" | head -n1)"
+    if [[ "$cur" == "$new" ]]; then
+        return 0
+    fi
+
+    if [[ ! -w "$f" ]]; then
+        printf "${C_YELLOW}Warning:${C_RESET} %s is not writable; the stem darkening parameters were not saved.\n" "$f"
+        return 0
+    fi
+
+    if sed -i -E "s/(darkening-parameters=)[0-9][0-9,]*/\1${new}/" "$f"; then
+        printf "${C_GREEN}Saved${C_RESET} the stem darkening parameters to %s\n" "$f"
+    else
+        printf "${C_YELLOW}Warning:${C_RESET} Failed to update %s.\n" "$f"
+    fi
 }
 
 cmd_install () {
@@ -859,6 +896,11 @@ cmd_install () {
     fi
 
     printf "Setting up\n"
+
+    if [[ -n "$G_DARKENING" ]]; then
+        write_darkening_params "$G_DARKENING"
+    fi
+
     install_metadata
     install_environment
     install_fontconfig
@@ -1260,18 +1302,25 @@ wiz_step_mode() {
     WIZ_MODE="${WIZ_MENU_IDS[$WIZ_MENU_IDX]}"
 }
 
-# Parse the darkening parameters defaults from the environment module file.
+# Parse the initial stem darkening parameters. Prefers the values provided
+# through the `--darkening` option, then falls back to the ones stored in the
+# environment module file.
 wiz_darkening_parse_defaults() {
     local f="$ENVIRONMENT_DIR/lucidglyph-freetype-properties.conf"
+    local defaults="$G_DARKENING"
     local line
+    local -a parsed
 
-    if [[ -f "$f" ]]; then
+    if [[ -z "$defaults" && -f "$f" ]]; then
         line="$(sed -nE 's/.*darkening-parameters=([0-9][0-9,]*).*/\1/p' "$f" | head -n1)"
         if [[ "$line" =~ ^[0-9]+(,[0-9]+){7}$ ]]; then
-            local -a parsed
-            IFS=',' read -ra parsed <<< "$line"
-            WIZ_DARKEN_DEFAULT=( "${parsed[@]}" )
+            defaults="$line"
         fi
+    fi
+
+    if [[ "$defaults" =~ ^[0-9]+(,[0-9]+){7}$ ]]; then
+        IFS=',' read -ra parsed <<< "$defaults"
+        WIZ_DARKEN_DEFAULT=( "${parsed[@]}" )
     fi
 
     WIZ_DARKEN=( "${WIZ_DARKEN_DEFAULT[@]}" )
@@ -1709,41 +1758,11 @@ wiz_finalize_and_install() {
     fi
 
     # Stem darkening parameters.
-    wiz_write_darkening_params
+    G_DARKENING="$(wiz_darken_join "${WIZ_DARKEN[@]}")"
 
     wiz_tui_restore
     printf "\n"
     cmd_install
-}
-
-# Rewrite the darkening-parameters value in the FreeType properties module
-# file, if the user changed it.
-wiz_write_darkening_params() {
-    local f="$ENVIRONMENT_DIR/lucidglyph-freetype-properties.conf"
-    local new cur
-
-    new="$(wiz_darken_join "${WIZ_DARKEN[@]}")"
-
-    if [[ ! -f "$f" ]]; then
-        printf "${C_YELLOW}Warning:${C_RESET} %s not found; the stem darkening parameters were not saved.\n" "$f"
-        return 0
-    fi
-
-    cur="$(sed -nE 's/.*darkening-parameters=([0-9][0-9,]*).*/\1/p' "$f" | head -n1)"
-    if [[ "$cur" == "$new" ]]; then
-        return 0
-    fi
-
-    if [[ ! -w "$f" ]]; then
-        printf "${C_YELLOW}Warning:${C_RESET} %s is not writable; the stem darkening parameters were not saved.\n" "$f"
-        return 0
-    fi
-
-    if sed -i -E "s/(darkening-parameters=)[0-9][0-9,]*/\1${new}/" "$f"; then
-        printf "${C_GREEN}Saved${C_RESET} the stem darkening parameters to %s\n" "$f"
-    else
-        printf "${C_YELLOW}Warning:${C_RESET} Failed to update %s.\n" "$f"
-    fi
 }
 
 # The interactive configuration wizard entry point. Launched by the `install`
@@ -1933,6 +1952,15 @@ while [[ $# -gt 0 ]]; do
                 exit 1
             fi
             ;;
+        --darkening)
+            if [[ -n "$2" ]]; then
+                G_DARKENING="$2"
+                shift 2
+            else
+                printf "${C_RED}Error:${C_RESET} $1 requires the darkening parameters\n" >&2
+                exit 1
+            fi
+            ;;
         -*|--*)
             printf "${C_RED}Error:${C_RESET} Unknown option \"$1\"\n" >&2
             exit 1
@@ -1961,6 +1989,38 @@ if [[ -n "$G_ENV_METHOD" ]]; then
         printf "${C_RED}Error:${C_RESET} Environment method \"profile.d\" is available in system mode only.\n" >&2
         exit 1
     fi
+fi
+
+# Validate the --darkening option
+if [[ -n "$G_DARKENING" ]]; then
+    if [[ ! "$G_DARKENING" =~ ^[0-9]+(,[0-9]+){7}$ ]]; then
+        printf "${C_RED}Error:${C_RESET} Invalid stem darkening parameters \"$G_DARKENING\". Expected eight comma-separated values: x1,y1,x2,y2,x3,y3,x4,y4.\n" >&2
+        exit 1
+    fi
+
+    IFS=',' read -ra darkening_vals <<< "$G_DARKENING"
+
+    # The X values must be non-decreasing; FreeType caps them at 65535.
+    for i in 0 2 4 6; do
+        if (( darkening_vals[i] > 65535 )); then
+            printf "${C_RED}Error:${C_RESET} Stem darkening X values must be no greater than 65535.\n" >&2
+            exit 1
+        fi
+        if (( i > 0 )) && (( darkening_vals[i] < darkening_vals[i-2] )); then
+            printf "${C_RED}Error:${C_RESET} Stem darkening X values must be non-decreasing.\n" >&2
+            exit 1
+        fi
+    done
+
+    # The Y values are hard-capped at 500 by FreeType.
+    for i in 1 3 5 7; do
+        if (( darkening_vals[i] > 500 )); then
+            printf "${C_RED}Error:${C_RESET} Stem darkening Y values must be no greater than 500.\n" >&2
+            exit 1
+        fi
+    done
+
+    unset darkening_vals i
 fi
 
 if [[ -n "$G_IS_PER_USER" ]]; then

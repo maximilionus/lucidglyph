@@ -176,6 +176,21 @@ sudo ./lucidglyph.sh install --env-method classic
 The chosen method is preserved between project updates: subsequent
 installations reuse it unless `--env-method` is provided again.
 
+### Stem Darkening
+The FreeType stem darkening parameters can be set manually with the `--darkening`
+option when calling the `install` command. It takes eight comma-separated
+values — the `x1,y1,x2,y2,x3,y3,x4,y4` control points of the darkening curve
+(see the [FreeType documentation](https://freetype.org/freetype2/docs/reference/ft2-properties.html)).
+
+```sh
+sudo ./lucidglyph.sh install --darkening '500,400,1000,400,2500,400,4000,0'
+```
+
+The X values must be non-decreasing; the Y values must not exceed 500.
+
+Alternatively, adjust the curve interactively with the `install
+--interactive` wizard (see [Configure](#configure)).
+
 ### Extra Modules
 Extra modules are optional add-ons that integrate the project with external
 ecosystems. They are opt-in: pass a comma-separated list of module names to

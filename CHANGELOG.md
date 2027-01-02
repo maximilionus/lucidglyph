@@ -8,6 +8,12 @@
   the installation runs. The other `install` command OPTIONS can be passed
   alongside the flag as initial values. See the "Configure" section in README.
 
+- New option `--darkening` to set the FreeType stem darkening parameters
+  manually, without the interactive wizard. Takes eight comma-separated values:
+  `x1,y1,x2,y2,x3,y3,x4,y4`; the X values must be non-decreasing, the Y
+  values must not exceed 500. When passed alongside `-i`, the values serve as
+  the wizard's initial ones. See the "Stem Darkening" section in README.
+
 - New option `--env-method` to pick the environment variables install method
   explicitly. Defaults to the automatic choice. See the "Environment Method"
   section in README.
