@@ -18,6 +18,10 @@
   the `info` command displays them, and the custom values are preserved
   between project updates unless overwritten by `--darkening`.
 
+- The stem darkening editor in the interactive setup has a safe mode (on by
+  default; toggle it with the `s` key): the Y value of each control point can
+  never exceed the Y value of the preceding one.
+
 - New option `--env-method` to pick the environment variables install method
   explicitly. Defaults to the automatic choice. See the "Environment Method"
   section in README.

@@ -1017,6 +1017,9 @@ WIZ_DARKEN=(500 400 1000 400 2500 400 4000 0)
 WIZ_DARKEN_DEFAULT=(500 400 1000 400 2500 400 4000 0)
 WIZ_DARKEN_IDX=0          # Selected control point, 0..3
 WIZ_DARKEN_COARSE=""      # Empty: fine steps; "1": coarse steps
+WIZ_DARKEN_SAFE=1         # "1": safe mode (on by default): the Y value of
+                          # each control point is never raised above the Y
+                          # value of the preceding one.
 
 # Generic menu state
 WIZ_MENU_TITLE=""
@@ -1375,7 +1378,8 @@ wiz_darken_adjust_x() {
 }
 
 # Adjust the Y value of the selected control point by the current step size.
-# Y is hard-capped at 500 by FreeType.
+# Y is hard-capped at 500 by FreeType. In safe mode the Y values are kept
+# non-increasing: each point's Y is never raised above the preceding one's.
 wiz_darken_adjust_y() {
     local dir="$1"
     local i="$WIZ_DARKEN_IDX"
@@ -1388,6 +1392,22 @@ wiz_darken_adjust_y() {
     if (( nv > 500 )); then nv=500; fi
 
     WIZ_DARKEN[2*i+1]="$nv"
+
+    if (( WIZ_DARKEN_SAFE )); then
+        wiz_darken_enforce_safe
+    fi
+}
+
+# Enforce the safe mode rule on the current values: the Y value of every
+# control point must be no higher than the Y value of the preceding one.
+wiz_darken_enforce_safe() {
+    local i prev
+    for (( i = 1; i < 4; i++ )); do
+        prev="${WIZ_DARKEN[2*i-1]}"
+        if (( WIZ_DARKEN[2*i+1] > prev )); then
+            WIZ_DARKEN[2*i+1]="$prev"
+        fi
+    done
 }
 
 # Print the darkening amount interpolated for the stem width $1, following the
@@ -1417,10 +1437,13 @@ wiz_interp_y() {
 
 # Step: FreeType stem darkening parameters editor with a visual graph.
 wiz_step_darkening() {
-    local i r c xval y row ch step mode_txt
+    local i r c xval y row ch step mode_txt safe_txt
     local gw gh xmax
     local -a grid
     local -a lines
+
+    # Safe mode is on by default; make the initial values comply with it.
+    wiz_darken_enforce_safe
 
     while :; do
         wiz_term_size
@@ -1465,6 +1488,7 @@ wiz_step_darkening() {
         done
 
         if (( WIZ_DARKEN_COARSE )); then mode_txt="COARSE"; else mode_txt="fine"; fi
+        if (( WIZ_DARKEN_SAFE )); then safe_txt="on"; else safe_txt="off"; fi
         step="$(( WIZ_DARKEN_COARSE ? 500 : 50 ))/$(( WIZ_DARKEN_COARSE ? 50 : 10 ))"
 
         local sep
@@ -1513,7 +1537,7 @@ wiz_step_darkening() {
         lines+=( "" )
         lines+=( "${vals}" )
         lines+=( " ${C_GRAY}Left/Right: X (+/-50/500)  Up/Down: Y (+/-10/50)  Tab or 1-4: select point${C_RESET}" )
-        lines+=( " ${C_GRAY}m: fine/coarse steps  r: reset  Enter: continue  q: quit${C_RESET}" )
+        lines+=( " ${C_GRAY}m: fine/coarse steps  s: safe mode ${safe_txt}  r: reset  Enter: continue  q: quit${C_RESET}" )
 
         WIZ_LINES=( "${lines[@]}" )
         wiz_draw
@@ -1532,7 +1556,20 @@ wiz_step_darkening() {
             char:m|char:M)
                 if (( WIZ_DARKEN_COARSE )); then WIZ_DARKEN_COARSE=""; else WIZ_DARKEN_COARSE=1; fi
                 ;;
-            char:r|char:R) WIZ_DARKEN=( "${WIZ_DARKEN_DEFAULT[@]}" ) ;;
+            char:s|char:S)
+                if (( WIZ_DARKEN_SAFE )); then
+                    WIZ_DARKEN_SAFE=""
+                else
+                    WIZ_DARKEN_SAFE=1
+                    wiz_darken_enforce_safe
+                fi
+                ;;
+            char:r|char:R)
+                WIZ_DARKEN=( "${WIZ_DARKEN_DEFAULT[@]}" )
+                if (( WIZ_DARKEN_SAFE )); then
+                    wiz_darken_enforce_safe
+                fi
+                ;;
             enter) break ;;
             quit|esc|char:q|char:Q) wiz_abort ;;
         esac
