@@ -1400,7 +1400,11 @@ wiz_step_darkening() {
             if (( r == 0 || r == gh - 1 || r == (gh + 1) / 2 )); then
                 ylab="$(printf '%3s' "$(( (gh - 1 - r) * 500 / (gh - 1) ))")"
             fi
-            lines+=( " ${C_GRAY}${ylab}${C_RESET} |${grid[r]}| " )
+
+            # Darken the interpolated curve so that the control points
+            # stand out against the lines connecting them.
+            local curve="${grid[r]//\*/${C_GRAY}*${C_RESET}}"
+            lines+=( " ${C_GRAY}${ylab}${C_RESET} |${curve}| " )
         done
 
         # X axis labels.
